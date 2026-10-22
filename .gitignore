@@ -4,6 +4,14 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 models/*.bin
+# Audio fixtures and recorded eval cases. `tests/*.wav` did not match
+# `tests/cases/*.wav`, and a `git add -A` committed 6.8MB of real voice
+# recordings on 2026-10-22. Recursive patterns now, so a new subdirectory
+# cannot reintroduce it.
+tests/**/*.wav
+tests/**/*.aiff
+tests/**/*.m4a
+tests/**/*.flac
 tests/*.wav
 tests/*.aiff
 *.log
