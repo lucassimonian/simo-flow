@@ -130,13 +130,60 @@ def normalise(text: str) -> list[str]:
     return "".join(keep).split()
 
 
+# Number words, plus the glue that appears inside a spoken number. Whisper
+# writes a number as digits or as words depending on how much context it has,
+# so "7" against "seven" scores as a substitution and inflates WER with a
+# formatting difference rather than a wrong word. Runs of these collapse to one
+# placeholder, which keeps a *missing* number an error while making the spelling
+# of a present one free.
+_NUM_WORDS = {
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
+    "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+    "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty",
+    "forty", "fourty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    "hundred", "thousand", "million", "billion", "percent", "point",
+}
+_NUM_GLUE = {"and", "a", "per", "cent"}  # "a hundred", "one hundred and seven", "per cent"
+
+
+def _is_number_token(tok: str) -> bool:
+    return tok in _NUM_WORDS or any(c.isdigit() for c in tok)
+
+
+def collapse_numbers(words: list[str]) -> list[str]:
+    """Replace each run of number tokens with one <num>. Glue only counts inside a run."""
+    out: list[str] = []
+    in_run = False
+    for w in words:
+        if _is_number_token(w):
+            if not in_run:
+                out.append("<num>")
+            in_run = True
+        elif in_run and w in _NUM_GLUE:
+            continue  # stays inside the run; "one hundred and seven" is one number
+        else:
+            in_run = False
+            out.append(w)
+    return out
+
+
 def wer(reference: str, hypothesis: str) -> float:
     """Word error rate, percent. Plain Levenshtein over words, two rows of state.
 
     ponytail: no jiwer dependency for 15 lines of arithmetic in a repo whose
     selling point is a short, auditable dependency list.
     """
-    ref, hyp = normalise(reference), normalise(hypothesis)
+    return _wer_words(normalise(reference), normalise(hypothesis))
+
+
+def wer_ignoring_number_style(reference: str, hypothesis: str) -> float:
+    """WER with the spelling of numbers made free. Separates style from substance."""
+    return _wer_words(
+        collapse_numbers(normalise(reference)), collapse_numbers(normalise(hypothesis))
+    )
+
+
+def _wer_words(ref: list[str], hyp: list[str]) -> float:
     if not ref:
         return 0.0 if not hyp else 100.0
     prev = list(range(len(hyp) + 1))
@@ -224,6 +271,7 @@ def evaluate(path: Path, server_vad: bool = False) -> dict:
         "audio_sec": round(dur, 1),
         "segments": len(segs),
         "wer_pct": round(wer(whole, joined), 2),
+        "wer_words_only_pct": round(wer_ignoring_number_style(whole, joined), 2),
         "whole_ms": round(whole_ms),
         "sum_segments_ms": round(sum(seg_ms)),
         # PROJECTED, not measured: no pipeline in Simo Flow transcribes a
@@ -241,6 +289,9 @@ def evaluate(path: Path, server_vad: bool = False) -> dict:
         vad_text = transcribe_with_server_vad(samples)
         row["server_vad_ms"] = round((time.time() - t2) * 1000)
         row["server_vad_wer_pct"] = round(wer(whole, vad_text), 2)
+        row["server_vad_wer_words_only_pct"] = round(
+            wer_ignoring_number_style(whole, vad_text), 2
+        )
         row["server_vad_text"] = vad_text
 
     return row
@@ -260,13 +311,90 @@ def verdict(rows: list[dict]) -> str:
             f"INCONCLUSIVE — only {len(split)} of {len(rows)} cases split into "
             f"more than one segment; need {MIN_SPLIT_CASES} with real long speech"
         )
-    worst = max(r["wer_pct"] for r in split)
+    # The rule is about wrong words. "7" against "seven" is whisper choosing a
+    # format, not losing a word, so the verdict reads the number-style-free score
+    # and the raw score is reported next to it rather than hidden.
+    worst = max(r["wer_words_only_pct"] for r in split)
     return "ADOPT" if worst <= MAX_WER_PCT else "REJECT"
+
+
+def score_against_scripts(results_path: Path) -> dict:
+    """Re-score a saved result set against the scripts that were actually read.
+
+    Divergence from the whole-utterance transcript answers "did the words
+    change". It does not answer "which is closer to what was said" — and on one
+    case here the whole-utterance baseline was the wrong one, so segmentation was
+    penalised for being right. Because the cases are read from known scripts,
+    truth is available and that is the stronger question.
+
+    A case may contain two consecutive scripts: a gap shorter than the cutting
+    threshold merges them, which showed up as a 90% score before this handled it.
+    """
+    import re
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import record_cases  # noqa: PLC0415 — tools-only import, not an app dependency
+
+    scripts = [
+        (label, re.sub(r"\[[^\]]*\]", " ", text)) for label, text in record_cases.SCRIPTS
+    ]
+    data = json.loads(results_path.read_text())
+
+    candidates = [(lbl, txt) for lbl, txt in scripts]
+    candidates += [
+        (f"{scripts[i][0]} + {scripts[i + 1][0]}", scripts[i][1] + " " + scripts[i + 1][1])
+        for i in range(len(scripts) - 1)
+    ]
+
+    rows = []
+    for r in data["cases"]:
+        label, truth = min(candidates, key=lambda c: wer_ignoring_number_style(c[1], r["whole_text"]))
+        rows.append({
+            "file": r["file"],
+            "script": label,
+            "known_words": len(normalise(truth)),
+            "whole_pct": round(wer_ignoring_number_style(truth, r["whole_text"]), 2),
+            "segmented_pct": round(wer_ignoring_number_style(truth, r["joined_text"]), 2),
+            "engine_vad_pct": (
+                round(wer_ignoring_number_style(truth, r["server_vad_text"]), 2)
+                if "server_vad_text" in r else None
+            ),
+        })
+
+    def stats(key):
+        vals = [r[key] for r in rows if r[key] is not None]
+        return {"median": round(st.median(vals), 2), "worst": round(max(vals), 2),
+                "mean": round(st.mean(vals), 2)}
+
+    summary = {
+        "cases": len(rows),
+        "whole": stats("whole_pct"),
+        "segmented": stats("segmented_pct"),
+        "engine_vad": stats("engine_vad_pct"),
+    }
+    summary["segmented_cost_pts"] = {
+        k: round(summary["segmented"][k] - summary["whole"][k], 2) for k in ("median", "worst", "mean")
+    }
+    summary["engine_vad_cost_pts"] = {
+        k: round(summary["engine_vad"][k] - summary["whole"][k], 2) for k in ("median", "worst", "mean")
+    }
+    # standard.md: watch the worst case, not the mean.
+    summary["verdict"] = (
+        "ADOPT" if summary["segmented_cost_pts"]["worst"] <= MAX_WER_PCT else "REJECT"
+    )
+    return {"summary": summary, "cases": rows}
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("wavs", nargs="+", type=Path)
+    ap.add_argument("wavs", nargs="*", type=Path)
+    ap.add_argument(
+        "--rescore",
+        type=Path,
+        metavar="RESULTS_JSON",
+        help="re-score a saved run against the scripts that were read, and exit",
+    )
     ap.add_argument("--json", type=Path, help="write the full result set here")
     ap.add_argument(
         "--server-vad",
@@ -274,6 +402,20 @@ def main() -> int:
         help="also measure whisper.cpp's own --vad, on a second server, as a third arm",
     )
     args = ap.parse_args()
+
+    if args.rescore:
+        out = score_against_scripts(args.rescore)
+        print(f"{'case':<12} {'script read':<30} {'words':>6} | {'whole':>7} {'segmented':>10} {'engineVAD':>10}")
+        for r in out["cases"]:
+            v = f"{r['engine_vad_pct']:>9.2f}%" if r["engine_vad_pct"] is not None else " " * 10
+            print(f"{r['file']:<12} {r['script']:<30} {r['known_words']:>6} | "
+                  f"{r['whole_pct']:>6.2f}% {r['segmented_pct']:>9.2f}% {v}")
+        print()
+        print(json.dumps(out["summary"], indent=2))
+        return 0
+
+    if not args.wavs:
+        ap.error("give some wavs, or --rescore a saved result set")
 
     stt.start_server(TIER)
     if args.server_vad:
@@ -293,6 +435,10 @@ def main() -> int:
         "max_seg_sec": MAX_SEG_SEC,
         "wer_median_pct": round(st.median(wers), 2),
         "wer_worst_pct": round(max(wers), 2),
+        "wer_words_only_median_pct": round(
+            st.median([r["wer_words_only_pct"] for r in rows]), 2
+        ),
+        "wer_words_only_worst_pct": round(max(r["wer_words_only_pct"] for r in rows), 2),
         "projected_wait_median_ms": round(st.median(felt)),
         "projected_wait_worst_ms": max(felt),
         "projected_wait_note": (
@@ -308,6 +454,9 @@ def main() -> int:
                     st.median([r["server_vad_wer_pct"] for r in rows]), 2
                 ),
                 "server_vad_wer_worst_pct": max(r["server_vad_wer_pct"] for r in rows),
+                "server_vad_wer_words_only_worst_pct": max(
+                    r["server_vad_wer_words_only_pct"] for r in rows
+                ),
                 "server_vad_median_ms": round(st.median([r["server_vad_ms"] for r in rows])),
                 "server_vad_worst_ms": max(r["server_vad_ms"] for r in rows),
             }
@@ -320,7 +469,7 @@ def main() -> int:
     for r in rows:
         print(
             f"{r['file']:<28} {r['audio_sec']:>6.1f}s  {r['segments']:>2} seg  "
-            f"WER {r['wer_pct']:>6.2f}%   whole {r['whole_ms']:>6}ms  felt {r['felt_wait_ms']:>6}ms"
+            f"WER {r['wer_pct']:>6.2f}%   whole {r['whole_ms']:>6}ms  projected {r['projected_wait_ms_if_pipelined']:>6}ms"
             + (
                 f"   | engine-vad {r['server_vad_ms']:>6}ms  WER {r['server_vad_wer_pct']:>6.2f}%"
                 if "server_vad_ms" in r
@@ -345,6 +494,19 @@ def demo() -> None:
     assert abs(wer("a b c d", "a x c d") - 25.0) < 1e-9, "one substitution in four words is 25%"
     assert wer("", "") == 0.0 and wer("", "x") == 100.0
     assert normalise("Hello, World! It's 2026.") == ["hello", "world", "it's", "2026"]
+    # number style is free, a missing number is not
+    assert wer("scores each out of 10 under a 7", "scores each out of ten under a seven") > 0
+    assert wer_ignoring_number_style(
+        "scores each out of 10 under a 7", "scores each out of ten under a seven"
+    ) == 0.0
+    assert collapse_numbers(normalise("one hundred and seventy six point nine")) == ["<num>"]
+    assert collapse_numbers(normalise("176.9")) == ["<num>"]
+    assert wer_ignoring_number_style("I said 10 things", "I said things") > 0, (
+        "a dropped number must still be an error"
+    )
+    assert collapse_numbers(["the", "cat", "and", "dog"]) == ["the", "cat", "and", "dog"], (
+        "glue words outside a number run must survive"
+    )
 
     rng = np.random.default_rng(0)
 

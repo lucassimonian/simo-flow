@@ -51,6 +51,44 @@ Measured with `ast`, 2026-10-22. Re-measure before claiming any of these grew.
 | Microphone open failure rate | **not measured** — run `tools/mic_soak.py` when away from the Mac | record it, then it must not get worse |
 | Time to the cursor | 570 ms accurate tier, 110 ms fast tier | must not grow |
 
+## Transcription accuracy — measured 2026-10-22
+
+222 seconds of real speech, 7 cases read from known scripts, 686 known words.
+Pinned: accurate tier (large-v3-turbo q5_0), temperature 0.0, warm server.
+Number formatting is excluded — whisper writes "7" or "seven" depending on
+context, which is a style difference, not a wrong word.
+
+| Pipeline | Median WER | Worst WER | Mean WER |
+|---|---|---|---|
+| **Whole utterance (what ships)** | **4.03%** | **10.67%** | **4.04%** |
+| Split at pauses, pieces joined | 4.03% | 13.33% | 5.15% |
+| whisper.cpp's own `--vad` | 4.41% | 13.33% | 5.05% |
+
+Reproduce: `tools/vad_eval.py --server-vad --json out.json tests/cases/*.wav`,
+then `tools/vad_eval.py --rescore out.json`. The recordings are gitignored —
+`tools/record_cases.py` prints the scripts to read.
+
+**4.03% median is the number to beat.** Any change to the audio path, the model,
+the decode settings or the prompt re-runs this set. A change that moves the
+worst case is a change that needs a reason.
+
+## Where the wait actually comes from — measured 2026-10-22
+
+From 1,234 real dictations with timings, plus a stage-by-stage run:
+
+| Audio length | Dictations | Median wait | Worst wait | Cleanup changed nothing |
+|---|---|---|---|---|
+| 0–5s | 245 | 0.5s | 4.0s | 95% |
+| 5–15s | 410 | 0.6s | 9.6s | 82% |
+| 15–30s | 312 | 1.5s | 8.1s | 69% |
+| 30s+ | 267 | 3.3s | **26.7s** | **52%** |
+
+Whisper is **not** the slow stage: 52.1s of audio transcribed in 1,531ms, and
+36.9s in 1,380ms. On that second case the cleanup pass took 2,928ms and returned
+the input unchanged. **Any future latency work starts at `polish`, not at the
+audio path** — and the first question is why a pass that changes nothing in
+52% of long dictations is waited for at all.
+
 ## How this is enforced
 
 `.claude/skills/verify-changes/check.sh` runs these. The global Stop hook runs
