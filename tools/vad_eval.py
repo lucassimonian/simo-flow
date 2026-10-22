@@ -18,8 +18,10 @@ Usage:
     ./.venv/bin/python tools/vad_eval.py --json out.json cases/*.wav
 """
 import argparse
+import contextlib
 import json
 import statistics as st
+import subprocess
 import sys
 import time
 import wave
@@ -29,7 +31,18 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import requests  # noqa: E402
+
 from engine import stt  # noqa: E402
+
+# whisper.cpp's own VAD, downloaded with its models/download-vad-model.sh. The
+# engine deletes detected silence before decoding, and because decode advances in
+# fixed 30-second windows, deleted silence can delete whole windows. Measured as
+# a third arm rather than assumed: VoiceInk ships this on by default with no
+# published evidence of what it costs in words.
+VAD_MODEL = Path(__file__).resolve().parent.parent / "models" / "ggml-silero-v5.1.2.bin"
+VAD_PORT = 7333  # not 7332: the app's own server keeps running, untouched
+VAD_URL = f"http://127.0.0.1:{VAD_PORT}/inference"
 
 # The decision rule, set in the plan before any number was seen so it cannot be
 # rationalised afterwards.
@@ -143,7 +156,54 @@ def read_wav(path: Path) -> np.ndarray:
     return pcm.astype(np.float32) / 32768.0
 
 
-def evaluate(path: Path) -> dict:
+@contextlib.contextmanager
+def server_with_vad(tier: str):
+    """A second whisper-server with --vad, on its own port.
+
+    Deliberately a separate process on a separate port rather than a flag added
+    to engine/stt.py: the plan forbids pipeline changes before the measurement
+    exists, and the app's own server keeps serving real dictations throughout.
+    """
+    assert VAD_MODEL.exists(), f"VAD model missing: {VAD_MODEL}"
+    model = stt.MODELS.get(tier, stt.MODELS[stt.DEFAULT_TIER])
+    proc = subprocess.Popen(
+        [stt._whisper_bin(), "-m", str(model), "--port", str(VAD_PORT),
+         "--host", "127.0.0.1", "--vad", "-vm", str(VAD_MODEL)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        for _ in range(120):  # large-v3-turbo takes a few seconds to load
+            if proc.poll() is not None:
+                raise RuntimeError(f"vad server exited with {proc.returncode}")
+            try:
+                requests.get(f"http://127.0.0.1:{VAD_PORT}/", timeout=0.5)
+                break
+            except requests.RequestException:
+                time.sleep(0.5)
+        else:
+            raise RuntimeError("vad server did not answer within 60s")
+        yield
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def transcribe_with_server_vad(samples: np.ndarray) -> str:
+    r = requests.post(
+        VAD_URL,
+        files={"file": ("u.wav", stt._to_wav_bytes(samples, RATE), "audio/wav")},
+        data={"response_format": "json", "temperature": "0.0"},
+        timeout=180,
+    )
+    r.raise_for_status()
+    return stt.dedupe_sentences(stt.flatten_whitespace(r.json().get("text", "")))
+
+
+def evaluate(path: Path, server_vad: bool = False) -> dict:
     samples = read_wav(path)
     dur = len(samples) / RATE
 
@@ -159,7 +219,7 @@ def evaluate(path: Path) -> dict:
         seg_ms.append((time.time() - t1) * 1000)
     joined = " ".join(t for t in texts if t)
 
-    return {
+    row = {
         "file": path.name,
         "audio_sec": round(dur, 1),
         "segments": len(segs),
@@ -174,6 +234,15 @@ def evaluate(path: Path) -> dict:
         "whole_text": whole,
         "joined_text": joined,
     }
+
+    if server_vad:
+        t2 = time.time()
+        vad_text = transcribe_with_server_vad(samples)
+        row["server_vad_ms"] = round((time.time() - t2) * 1000)
+        row["server_vad_wer_pct"] = round(wer(whole, vad_text), 2)
+        row["server_vad_text"] = vad_text
+
+    return row
 
 
 def verdict(rows: list[dict]) -> str:
@@ -198,10 +267,19 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("wavs", nargs="+", type=Path)
     ap.add_argument("--json", type=Path, help="write the full result set here")
+    ap.add_argument(
+        "--server-vad",
+        action="store_true",
+        help="also measure whisper.cpp's own --vad, on a second server, as a third arm",
+    )
     args = ap.parse_args()
 
     stt.start_server(TIER)
-    rows = [evaluate(p) for p in args.wavs]
+    if args.server_vad:
+        with server_with_vad(TIER):
+            rows = [evaluate(p, server_vad=True) for p in args.wavs]
+    else:
+        rows = [evaluate(p) for p in args.wavs]
 
     wers = [r["wer_pct"] for r in rows]
     felt = [r["felt_wait_ms"] for r in rows]
@@ -219,6 +297,18 @@ def main() -> int:
         "whole_median_ms": round(st.median(whole)),
         "whole_worst_ms": max(whole),
         "verdict": verdict(rows),
+        **(
+            {
+                "server_vad_wer_median_pct": round(
+                    st.median([r["server_vad_wer_pct"] for r in rows]), 2
+                ),
+                "server_vad_wer_worst_pct": max(r["server_vad_wer_pct"] for r in rows),
+                "server_vad_median_ms": round(st.median([r["server_vad_ms"] for r in rows])),
+                "server_vad_worst_ms": max(r["server_vad_ms"] for r in rows),
+            }
+            if rows and "server_vad_wer_pct" in rows[0]
+            else {}
+        ),
         "rule": f"worst-case WER must be <= {MAX_WER_PCT}%, on >= {MIN_SPLIT_CASES} cases that split",
     }
 
@@ -226,6 +316,11 @@ def main() -> int:
         print(
             f"{r['file']:<28} {r['audio_sec']:>6.1f}s  {r['segments']:>2} seg  "
             f"WER {r['wer_pct']:>6.2f}%   whole {r['whole_ms']:>6}ms  felt {r['felt_wait_ms']:>6}ms"
+            + (
+                f"   | engine-vad {r['server_vad_ms']:>6}ms  WER {r['server_vad_wer_pct']:>6.2f}%"
+                if "server_vad_ms" in r
+                else ""
+            )
         )
     print()
     for k, v in summary.items():
