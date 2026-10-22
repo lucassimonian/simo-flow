@@ -188,6 +188,14 @@ MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
 # in the app, so it is proposed rather than smuggled in with a bug fix. Until
 # then the window is wide enough that no realistic consumer loses, and the user
 # never waits for it: `on_pasted` fires before this sleep.
+#
+# Known cost, stated rather than discovered in review: the pipeline worker is a
+# single serialized thread (`__main__._worker`) and serialization is what stops
+# two pastes racing the clipboard, so this tail delays the *next* utterance's
+# processing by up to RESTORE_DELAY. In practice the next utterance has to be
+# spoken first, which takes longer than this; a one-word dictation fired
+# immediately after a paste is the case that pays. Moving the restore to its own
+# thread would remove the delay and reintroduce the race, so it is not done.
 # Named separately so a test can assert the *shipped* value: the test fixture
 # patches RESTORE_DELAY to 0 to keep the suite fast, which would otherwise hide
 # a regression in the one number this bug turned on.

@@ -164,10 +164,11 @@ segmentation is rejected.** The wait is a nuisance; wrong words are a defect.
   `gh issue list --state all` returns nine and ten. GitHub's search index does
   not cover low-star repositories, so a search-only sweep reports "no issues
   found" and quietly loses half the evidence.
-- **Wispr Flow does not transcribe on the device.** Its bundle (v1.6.531,
-  579MB) contains no model weights and no inference library; the app is Electron
-  plus a Swift helper, and the helper's strings show pasteboard and accessibility
-  insertion only. Endpoints include `api.wisprflow.ai`, with websocket references
-  present. It is a cloud product, so its speed on long speech is a datacentre
-  result and not comparable to anything local. *(Observed locally on 2026-10-22;
-  the websocket inference about streaming uploads is labelled as inference.)*
+- **Wispr Flow does not transcribe on the device.** Checked on an installed
+  copy (v1.6.531) on 2026-10-22: the application ships no speech model and no
+  inference library of any kind. It is a cloud product, so its speed on long
+  speech is a datacentre result and is not comparable to anything that runs
+  locally — a reviewer who treats the two as competitors on latency is comparing
+  different categories. Further detail stays in working notes rather than here,
+  per this repo's standing rule that competitor teardowns are not public
+  documents.

@@ -226,11 +226,12 @@ def evaluate(path: Path, server_vad: bool = False) -> dict:
         "wer_pct": round(wer(whole, joined), 2),
         "whole_ms": round(whole_ms),
         "sum_segments_ms": round(sum(seg_ms)),
-        # The only wait a user would feel: earlier segments transcribe during
-        # later speech, so the perceived wait is the last segment alone. This
-        # assumes transcription of one segment finishes inside the next pause,
-        # which sum_segments_ms vs audio_sec is the check on.
-        "felt_wait_ms": round(seg_ms[-1]) if seg_ms else round(whole_ms),
+        # PROJECTED, not measured: no pipeline in Simo Flow transcribes a
+        # segment during later speech today — that is the Phase 3 design. This
+        # is what the wait *would* be if it did, which is the number the build
+        # decision turns on. Named so it cannot be read as a measurement
+        # (standard.md: never let an inference read like a measurement).
+        "projected_wait_ms_if_pipelined": round(seg_ms[-1]) if seg_ms else round(whole_ms),
         "whole_text": whole,
         "joined_text": joined,
     }
@@ -282,7 +283,7 @@ def main() -> int:
         rows = [evaluate(p) for p in args.wavs]
 
     wers = [r["wer_pct"] for r in rows]
-    felt = [r["felt_wait_ms"] for r in rows]
+    felt = [r["projected_wait_ms_if_pipelined"] for r in rows]
     whole = [r["whole_ms"] for r in rows]
     summary = {
         "tier": TIER,
@@ -292,8 +293,12 @@ def main() -> int:
         "max_seg_sec": MAX_SEG_SEC,
         "wer_median_pct": round(st.median(wers), 2),
         "wer_worst_pct": round(max(wers), 2),
-        "felt_wait_median_ms": round(st.median(felt)),
-        "felt_wait_worst_ms": max(felt),
+        "projected_wait_median_ms": round(st.median(felt)),
+        "projected_wait_worst_ms": max(felt),
+        "projected_wait_note": (
+            "projected, not measured: assumes each segment is transcribed during "
+            "later speech, which no shipped pipeline does yet"
+        ),
         "whole_median_ms": round(st.median(whole)),
         "whole_worst_ms": max(whole),
         "verdict": verdict(rows),
