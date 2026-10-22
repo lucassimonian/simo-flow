@@ -176,7 +176,23 @@ def _paste_keycode() -> int:
 # and say so. Raise it if someone hits the limit with something they cared about.
 MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
 
-RESTORE_DELAY = 0.3  # how long the target app gets to consume the paste
+# How long the target app gets to consume the paste before its old clipboard
+# goes back. Raised 0.3 -> 2.0 on 2026-10-22: at 0.3 a loaded Electron text
+# field read the pasteboard *after* the restore and pasted Lucas's previously
+# copied URL, while this function logged a successful paste of the transcript.
+#
+# This is still a guess, and a guess cannot be correct — macOS exposes no "the
+# paste was served" event. The only design that removes the race is a lazy
+# pasteboard provider (`declareTypes:owner:`), where the restore is triggered by
+# the consumer actually asking for the data. That rewrites the riskiest function
+# in the app, so it is proposed rather than smuggled in with a bug fix. Until
+# then the window is wide enough that no realistic consumer loses, and the user
+# never waits for it: `on_pasted` fires before this sleep.
+# Named separately so a test can assert the *shipped* value: the test fixture
+# patches RESTORE_DELAY to 0 to keep the suite fast, which would otherwise hide
+# a regression in the one number this bug turned on.
+DEFAULT_RESTORE_DELAY = 2.0
+RESTORE_DELAY = DEFAULT_RESTORE_DELAY
 ACTIVATE_DELAY = 0.35  # ceiling on waiting for the re-activated app to take focus
 _POLL = 0.005  # 5ms — one poll costs ~10µs, so this is free next to a sleep
 
@@ -479,8 +495,8 @@ def paste_text(
 
     `on_pasted` fires the instant the keystroke is delivered — before the restore
     wait. That is the moment the user actually sees their text, and it is the only
-    honest thing to call the latency: timing the whole call instead adds ~300ms of
-    post-paste clipboard housekeeping the user never waits for.
+    honest thing to call the latency: timing the whole call instead adds
+    RESTORE_DELAY seconds of post-paste clipboard housekeeping nobody waits for.
 
     Four steps, in this order, each of which can refuse without side effects:
     guard, return to the user's window, paste, put the clipboard back.

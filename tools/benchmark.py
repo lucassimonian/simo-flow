@@ -6,7 +6,7 @@ trusted. Reports each stage separately, because "it takes about a second" hides
 which second: whisper, the cleanup model, or the paste.
 
 The stopwatch stops when the keystroke would land — not when `paste_text` returns.
-The clipboard restore afterwards is ~300ms of housekeeping the user never waits
+The clipboard restore afterwards is RESTORE_DELAY of housekeeping nobody waits
 for, and counting it made every previously reported figure pessimistic.
 
 Real keyboard output is disabled (see tools/_safe_input.py). An earlier version of
@@ -81,7 +81,7 @@ def main() -> int:
         print(f"{tier:>9}  {med[0]:>8.0f}ms  {med[1]:>8.0f}ms  {med[2]:>6.0f}ms  "
               f"{med[3]:>7.0f}ms  {ran}/{len(runs)}")
     stt.set_tier(original)
-    print("\nStopwatch stops when the keystroke lands. The ~300ms clipboard restore")
+    print("\nStopwatch stops when the keystroke lands. The clipboard restore after it")
     print("afterwards is not counted — the text is already on screen by then.")
     return 0
 

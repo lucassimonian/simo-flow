@@ -479,7 +479,7 @@ def test_pid_reuse_with_a_different_app_is_not_treated_as_the_same_window(mac, m
 def test_on_pasted_fires_when_the_text_lands_not_when_cleanup_finishes(mac, monkeypatch):
     """The callback is what the reported latency is measured against, so it has to
     mark the moment the user sees their text. Timing the whole call instead
-    counted ~300ms of clipboard housekeeping nobody waits for."""
+    counted the clipboard housekeeping nobody waits for."""
     monkeypatch.setattr(mac.inject, "RESTORE_DELAY", 0.05)
     order = []
     monkeypatch.setattr(
@@ -537,3 +537,60 @@ def test_pasting_never_reads_the_keyboard_layout_itself(mac, monkeypatch):
 
     pressed = [code for code, down, _flags in mac.keys if down and code != mac.inject.KEY_CMD]
     assert pressed == [47], "the paste must use the cached keycode"
+
+
+# ---------------------------------------------------------------------------
+# 5. The restore outrunning the paste  (Lucas, 2026-10-22)
+# ---------------------------------------------------------------------------
+def test_slow_app_reads_the_transcript_not_the_previous_clipboard(mac, monkeypatch):
+    """A dictation pasted a URL Lucas had copied earlier, and the log said success.
+
+    `CGEventPost` returns the moment the keystroke is queued; the target app
+    reads the pasteboard later, on its own event loop. `RESTORE_DELAY` was a
+    fixed 300ms guess at how long that takes, and under load — whisper, the
+    cleanup model and an Electron window on the same CPU — the app looked
+    after the restore had already put the old clipboard back. It then pastes
+    the old content while `paste_text` reports the transcript, which is why
+    nothing in the log could confirm the report.
+
+    The contract this asserts: whatever the transcript is, it is still the
+    thing a slow consumer reads. A paste that silently delivers the user's
+    previous clipboard is the worst defect this app can have.
+    """
+    import threading
+
+    stale = "https://github.com/morluto/rea"  # what was on his clipboard
+    spoken = "this is the sentence he actually dictated"
+    mac.clipboard = stale
+
+    read_by_app: list[str | None] = []
+    timers: list[threading.Timer] = []
+    # 200ms: a slow-but-ordinary consumer. Chromium and Electron text fields
+    # routinely take this long to service a paste on a loaded machine.
+    # The fixture patches RESTORE_DELAY to 0 for speed; put the shipped value
+    # back, because the shipped value is what decides whether a real app wins
+    # this race. Patching in a convenient number here would test nothing.
+    # 1s is a loaded Electron text field, not a pathological one.
+    app_read_delay = 1.0
+    monkeypatch.setattr(mac.inject, "RESTORE_DELAY", mac.inject.DEFAULT_RESTORE_DELAY)
+
+    def post_key_then_let_the_app_read_late(keycode, down, flags):
+        mac.post_key(keycode, down, flags)
+        if down and not read_by_app and not timers:
+            t = threading.Timer(app_read_delay, lambda: read_by_app.append(mac.clipboard))
+            t.daemon = True
+            timers.append(t)
+            t.start()
+
+    monkeypatch.setattr(mac.inject, "_post_key", post_key_then_let_the_app_read_late)
+
+    assert mac.inject.paste_text(spoken) is True
+    for t in timers:
+        t.join(2.0)
+
+    assert read_by_app, "the fake consumer never read the pasteboard — test is broken"
+    assert read_by_app[0] == spoken, (
+        f"a consumer reading {app_read_delay * 1000:.0f}ms after Cmd+V got "
+        f"{read_by_app[0]!r} instead of the transcript — the clipboard was "
+        "restored before the paste was served"
+    )

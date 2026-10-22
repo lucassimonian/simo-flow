@@ -458,7 +458,7 @@ class SimoFlow(rumps.App):
             cleaned = snippets.expand(cleaned, store.snippet_map())
             # Stopped when the keystroke lands, not when paste_text returns:
             # the clipboard restore afterwards is housekeeping the user never
-            # waits for, and counting it made every reported latency ~300ms
+            # waits for, and counting it made every reported latency seconds
             # pessimistic.
             seen_at: list[float] = []
             pasted = inject.paste_text(

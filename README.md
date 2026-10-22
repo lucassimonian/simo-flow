@@ -35,7 +35,7 @@ Two speed/accuracy tiers, switchable from the menu bar:
 | **Fast** | `base.en` | **~110ms** | ~110ms † | Speed-critical dictation; ~6× under Wispr's 700ms cloud target |
 
 Measured warm on an M5 Air, stopwatch stopped when the keystroke lands — not when
-the app finishes tidying up afterwards, which is a further ~300ms the user never
+the app finishes tidying up afterwards, which is a further couple of seconds the user never
 waits for. The cleanup pass is skipped entirely when a sentence has no fillers
 and no stutters, which across 253 real dictations is **74% of them**. Cleanup is
 also verified a sentence at a time rather than a whole dictation at a time: the
