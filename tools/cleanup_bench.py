@@ -28,6 +28,7 @@ Usage:
     ./.venv/bin/python tools/cleanup_bench.py --limit 30
 """
 import argparse
+import json
 import statistics
 import sys
 import time
@@ -36,6 +37,27 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from engine import polish, store  # noqa: E402
+
+
+# The prompt tells the model hedges are content and must survive verbatim. A
+# model that strips them is worse at this job however fast it is, and the
+# structural guard cannot see it: deleting "basically" is a legal deletion-only
+# edit. So it is measured here instead. Multi-word hedges are checked as phrases.
+_HEDGES = (
+    "i think", "basically", "kind of", "sort of", "maybe", "probably",
+    "i guess", "honestly", "actually", "to be fair",
+)
+
+
+def _hedges_lost(raw: str, out: str) -> int:
+    """Hedges present in the transcript and missing from the cleanup."""
+    r, o = raw.lower(), out.lower()
+    return sum(1 for h in _HEDGES if r.count(h) > o.count(h))
+
+
+def _fillers_left(out: str) -> int:
+    """Filler words the cleanup was supposed to remove and did not."""
+    return sum(1 for w in polish._tokens(out) if w in polish._FILLERS)
 
 
 def _sample(limit: int) -> list[str]:
@@ -69,33 +91,68 @@ def _warm(model: str) -> bool:
 
 
 def bench(model: str, samples: list[str]) -> dict | None:
+    """Measure one model on the given transcripts. Same transcripts for every model.
+
+    Four things are counted, and the second is the one that decides between two
+    models of similar speed:
+
+      latency      what the user waits, per utterance (not per model call —
+                   polish() makes one call per sentence needing cleanup)
+      wasted       calls whose answer the integrity guard refused. The user paid
+                   for those and received the raw transcript. The previous
+                   version of this tool reported "unchanged", which merged a
+                   refused answer with a model that correctly changed nothing —
+                   opposite meanings, same number.
+      hedges lost  content the prompt says to keep, deleted anyway. A legal
+                   deletion-only edit, so the guard cannot catch it.
+      fillers left what it was asked to remove and did not.
+    """
     if not _warm(model):
         return None
     original = polish.MODEL
+    real_guard = polish._is_rewrite
     polish.MODEL = model
-    latencies, rejected, changed = [], 0, 0
+
+    calls = 0
+    refused = 0
+
+    def counting_guard(raw: str, out: str) -> bool:
+        nonlocal calls, refused
+        calls += 1
+        verdict = real_guard(raw, out)
+        refused += bool(verdict)
+        return verdict
+
+    polish._is_rewrite = counting_guard  # type: ignore[assignment]
+    latencies, changed, hedges_lost, fillers_left = [], 0, 0, 0
     try:
         for text in samples:
             t0 = time.perf_counter()
             out = polish.polish(text)
             latencies.append((time.perf_counter() - t0) * 1000)
-            # polish() falls back to the raw transcript when its integrity guard
-            # refuses the model's answer, so identical output means either "the
-            # model changed nothing" or "the guard threw it away". _is_rewrite
-            # separates the two.
-            if out == text:
-                rejected += 1
-            else:
+            if out != text:
                 changed += 1
+            hedges_lost += _hedges_lost(text, out)
+            fillers_left += _fillers_left(out)
     finally:
         polish.MODEL = original
+        polish._is_rewrite = real_guard  # type: ignore[assignment]
     n = len(latencies)
     return {
         "model": model,
+        "utterances": n,
         "median_ms": statistics.median(latencies),
         "p90_ms": sorted(latencies)[int(n * 0.9) - 1] if n else 0.0,
-        "unchanged_pct": 100 * rejected / n if n else 0.0,
+        # standard.md: watch the worst case, not the mean. An average of 600ms
+        # hides the one that took four seconds and reached a user.
+        "worst_ms": max(latencies) if latencies else 0.0,
+        "model_calls": calls,
+        "calls_per_utterance": round(calls / n, 2) if n else 0.0,
+        "wasted_calls": refused,
+        "wasted_pct": round(100 * refused / calls, 1) if calls else 0.0,
         "changed_pct": 100 * changed / n if n else 0.0,
+        "hedges_lost": hedges_lost,
+        "fillers_left": fillers_left,
     }
 
 
@@ -107,6 +164,7 @@ def main() -> int:
         help="comma-separated Ollama model tags to compare",
     )
     ap.add_argument("--limit", type=int, default=25, help="utterances per model")
+    ap.add_argument("--json", type=Path, help="write the full result set here")
     args = ap.parse_args()
 
     samples = _sample(args.limit)
@@ -130,16 +188,25 @@ def main() -> int:
         print("\nNothing ran. Is Ollama running, and are those models pulled?")
         return 1
 
-    print(f"\n{'model':<28}{'median':>10}{'p90':>10}{'changed':>10}")
-    print("-" * 58)
+    head = (f"\n{'model':<24}{'median':>9}{'p90':>8}{'worst':>8}{'calls/utt':>11}"
+            f"{'wasted':>8}{'changed':>9}{'hedges lost':>13}{'fillers left':>14}")
+    print(head)
+    print("-" * len(head))
     for r in sorted(results, key=lambda x: x["median_ms"]):
-        print(f"{r['model']:<28}{r['median_ms']:>9.0f}ms{r['p90_ms']:>9.0f}ms"
-              f"{r['changed_pct']:>9.0f}%")
+        print(f"{r['model']:<24}{r['median_ms']:>8.0f}ms{r['p90_ms']:>7.0f}ms"
+              f"{r['worst_ms']:>7.0f}ms{r['calls_per_utterance']:>11.2f}"
+              f"{r['wasted_pct']:>7.0f}%{r['changed_pct']:>8.0f}%"
+              f"{r['hedges_lost']:>13}{r['fillers_left']:>14}")
 
     if len(results) > 1:
         best, worst = min(results, key=lambda r: r["median_ms"]), max(results, key=lambda r: r["median_ms"])
         print(f"\n{best['model']} is {worst['median_ms'] / best['median_ms']:.1f}x "
               f"faster than {worst['model']}.")
+    if args.json:
+        args.json.write_text(json.dumps(
+            {"utterances": len(samples), "results": results}, indent=2
+        ))
+        print(f"\nwrote {args.json}")
     print("\n'changed' is not a score on its own: a model that changes nothing is "
           "fast because it does nothing,\nand one that changes everything may be "
           "rewriting you — which the integrity guard then refuses.")
