@@ -158,6 +158,37 @@ latency figure at all, and neither publishes releases.
 advance: **more than 2% word error against the whole-utterance transcript and
 segmentation is rejected.** The wait is a nuisance; wrong words are a defect.
 
+## Handy, on a microphone that stops answering (read 2026-11-06)
+
+Read because of a real failure: on 5 Nov a mic close deadlocked inside CoreAudio
+(`AudioOutputUnitStop` on our thread and PortAudio's `startStopCallback` on the
+IO thread, each waiting on the other's lock) and every press after it captured
+nothing. Handy is MIT (`cjpais/handy` at `82dfab9`, and its capture library
+`handy-recorder` 0.1.0, also MIT), so ideas may be taken with credit.
+
+- **Same default as ours.** Handy opens the mic per press and closes it after:
+  `always_on_microphone` and `lazy_stream_close` both default to false
+  (`src-tauri/src/settings.rs:588,1017,1049`). It does offer a 30-second
+  keep-warm mode (`managers/audio.rs:21,682`), which cuts device start/stop
+  cycles. Fewer cycles means fewer chances to hit a start/stop race.
+- **Every device step has a deadline.** `handy-recorder`'s defaults:
+  open 10s, close 5s, stop 5s, no audio 10s, stall 5s, with a watchdog ticking
+  every 50ms (`src/capture/engine.rs:65-79`).
+- **On a timeout it detaches, not restarts.** A close that misses its deadline
+  leaves its thread behind ("the stream may stay open until the process exits",
+  `engine.rs:489-503`). The next press opens a new recorder on a new thread.
+  Faster than our restart, but only helps if a fresh stream on the same device
+  is not caught by the same deadlocked lock. Not established either way.
+- **A stream that ran but delivered nothing is a named failure** (`Stalled`,
+  `NoAudio`, `src/error.rs:95,132,209`), and the app rebuilds it before the next
+  press (`managers/audio.rs:800-840`).
+
+**Taken:** the deadline idea. SimoFlow's watchdog (`engine/audio.py`,
+`DEVICE_OP_LIMIT_SEC`) restarts the process instead of detaching, because the
+deadlock we measured holds locks that a new stream may need. A restart is
+slower (about 5s) and certain. **Open:** whether the race comes from PortAudio
+itself, which `cpal` would avoid. Worth measuring before changing audio library.
+
 ## Two notes on method, for anyone repeating this
 
 - `gh search issues` returns nothing for both small repos while
