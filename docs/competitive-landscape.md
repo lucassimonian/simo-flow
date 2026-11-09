@@ -186,7 +186,9 @@ nothing. Handy is MIT (`cjpais/handy` at `82dfab9`, and its capture library
 **Taken:** the deadline idea. SimoFlow's watchdog (`engine/audio.py`,
 `DEVICE_OP_LIMIT_SEC`) restarts the process instead of detaching, because the
 deadlock we measured holds locks that a new stream may need. A restart is
-slower (about 5s) and certain. **Open:** whether the race comes from PortAudio
+slower (about 5s). Both halves seen on 6 Nov: launchd restarted a killed engine
+unaided, and a fresh engine dictated normally. A real deadlock has not yet been
+recovered this way. **Open:** whether the race comes from PortAudio
 itself, which `cpal` would avoid. Worth measuring before changing audio library.
 
 ## Two notes on method, for anyone repeating this
