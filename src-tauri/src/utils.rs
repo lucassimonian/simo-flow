@@ -133,7 +133,7 @@ pub fn foreground_window_is_elevated() -> bool {
         // needs no closing.
         let ours = unsafe { process_integrity_level(GetCurrentProcess()) }.ok();
         let foreground = foreground_integrity();
-        log::debug!("Integrity levels: foreground {foreground:?}, Handy {ours:?}");
+        log::debug!("Integrity levels: foreground {foreground:?}, SimoFlow {ours:?}");
         integrity_blocks_input(foreground, ours)
     }
 
