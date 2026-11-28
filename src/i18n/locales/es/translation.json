@@ -742,7 +742,7 @@
       "updateChecks": {
         "label": "Buscar actualizaciones",
         "description": "Buscar automáticamente nuevas versiones de SimoFlow",
-        "lockedDescription": "Deshabilitado por la configuración del sistema (HANDY_DISABLE_UPDATER)"
+        "lockedDescription": "Deshabilitado por la configuración del sistema (SIMOFLOW_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
         "title": "Vista previa de novedades",

@@ -742,7 +742,7 @@
       "updateChecks": {
         "label": "Controlla aggiornamenti",
         "description": "Controlla automaticamente la disponibilità di nuove versioni di SimoFlow",
-        "lockedDescription": "Disabilitato dalla configurazione di sistema (HANDY_DISABLE_UPDATER)"
+        "lockedDescription": "Disabilitato dalla configurazione di sistema (SIMOFLOW_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
         "title": "Anteprima delle novità",

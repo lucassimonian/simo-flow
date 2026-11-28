@@ -54,7 +54,7 @@ env_filter = "0.1.0"
 tokio = { version = "1.43.0", features = ["process"] }
 earshot = "1.2.2"
 enigo = "0.6.1"
-# Feedback sounds. No `recording`: microphone capture is handy-recorder's.
+# Feedback sounds. No `recording`: microphone capture is `recorder`'s.
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "wav", "flac", "mp3", "vorbis"] }
 # Decodes files for transcription. rodio's version, plus the M4A/MP4 (AAC,
 # ALAC) and AIFF support rodio leaves out.
@@ -63,9 +63,10 @@ symphonia = { version = "0.5.5", features = ["aac", "alac", "isomp4", "mp3", "ai
 # Builds libopus from source with cmake. 0.2 is the last for symphonia 0.5;
 # 0.2.3 and older drop 120 ms stereo packets (too small a buffer).
 symphonia-adapter-libopus = "0.2.9"
-# Resamples a decoded file to 16 kHz; the version handy-recorder already uses.
+# Resamples a decoded file to 16 kHz; the version `recorder` already uses.
 rubato = "5"
-handy-recorder = "0.1.1"
+# Imported under neutral names; the published package names are external.
+recorder = { package = "handy-recorder", version = "0.1.1" }
 reqwest = { version = "0.12", features = ["json", "stream", "gzip", "brotli", "deflate"] }
 futures-util = "0.3"
 rustfft = "6.4.0"
@@ -86,7 +87,7 @@ libc = "0.2"
 transcribe-cpp = { version = "0.5.0", default-features = false, features = [
   "serde",
 ] }
-handy-keys = "0.3.5"
+hotkeys = { package = "handy-keys", version = "0.3.5" }
 ferrous-opencc = "0.2.3"
 clap = { version = "4", features = ["derive"] }
 specta = "=2.0.0-rc.22"
@@ -137,7 +138,7 @@ winreg = "0.55"
 # buys nothing on ARM — ALL_VARIANTS is an x86 concept, so a DL build there is
 # just a single portable CPU module shipped as a DLL. So ARM links transcribe-cpp
 # STATICALLY (no features = static CPU-only): the one CPU backend is compiled into
-# handy.exe and we ship zero DLLs, which sidesteps the installer's per-DLL
+# simoflow.exe and we ship zero DLLs, which sidesteps the installer's per-DLL
 # signtool verify entirely. CI pins -DGGML_NATIVE=OFF (see build.yml) so the
 # static build targets a portable ARM baseline, not the build runner's CPU.
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
@@ -196,7 +197,7 @@ transcribe-cpp = { version = "0.5.0", default-features = false, features = [
 # tao #1231 (removed window subclassing), which left the thread event target's
 # WNDPROC falling through to DefSubclassProc. On a no-longer-subclassed window
 # that returns 0, so WM_QUERYENDSESSION answered FALSE and vetoed Windows
-# shutdown (Handy #1710). `handy` = 07f3742b + a cherry-pick of tao #1274
+# shutdown (upstream #1710). The pinned rev = 07f3742b + a cherry-pick of tao #1274
 # (DefSubclassProc → DefWindowProcW). Repoint at upstream once #1274 merges.
 #
 # tao-macros must be patched to the SAME rev even though nothing here depends on

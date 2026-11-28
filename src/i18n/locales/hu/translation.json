@@ -742,7 +742,7 @@
       "updateChecks": {
         "label": "Frissítések keresése",
         "description": "A SimoFlow új verzióinak automatikus keresése",
-        "lockedDescription": "A rendszerkonfiguráció letiltotta (HANDY_DISABLE_UPDATER)"
+        "lockedDescription": "A rendszerkonfiguráció letiltotta (SIMOFLOW_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
         "title": "Újdonságok előnézete",

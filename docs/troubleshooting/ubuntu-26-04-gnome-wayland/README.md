@@ -2,7 +2,7 @@
 
 Tested on Ubuntu 26.04.1 LTS, GNOME Wayland, SimoFlow 0.9.8.
 
-The fix is to use `ydotool` for typing and `handy_keys` for shortcuts.
+The fix is to use `ydotool` for typing and `native_keys` for shortcuts.
 
 _Note: Run commands one by one in terminal_
 
@@ -51,22 +51,22 @@ The service should show `active (running)` and the test should type into the foc
 Edit SimoFlow's settings with:
 
 ```bash
-sed -i 's/"typing_tool": "auto"/"typing_tool": "ydotool"/' ~/.local/share/com.pais.handy/settings_store.json
-sed -i 's/"keyboard_implementation": "tauri"/"keyboard_implementation": "handy_keys"/' ~/.local/share/com.pais.handy/settings_store.json
+sed -i 's/"typing_tool": "auto"/"typing_tool": "ydotool"/' ~/.local/share/com.lucassimonian.simoflow/settings_store.json
+sed -i 's/"keyboard_implementation": "tauri"/"keyboard_implementation": "native_keys"/' ~/.local/share/com.lucassimonian.simoflow/settings_store.json
 ```
 
 Restart SimoFlow:
 
 ```bash
-pkill handy
-handy --start-hidden &
+pkill simoflow
+simoflow --start-hidden &
 ```
 
 Check the SimoFlow log for:
 
 ```text
-handy-keys manager thread started
-handy-keys shortcuts initialized
+hotkeys manager thread started
+hotkeys shortcuts initialized
 ```
 
 Then use your existing SimoFlow shortcut and test dictation.
@@ -89,7 +89,7 @@ sudo apt install wl-clipboard
 
 Use an external script instead: it presses Ctrl and the key that types `v` on your layout, `KEY_U` (22) on bépo or `KEY_DOT` (52) on Dvorak (codes in `/usr/include/linux/input-event-codes.h`).
 
-Create `~/.local/bin/handy-paste`, here for bépo:
+Create `~/.local/bin/simoflow-paste`, here for bépo:
 
 ```sh
 #!/bin/sh
@@ -99,7 +99,7 @@ ydotool key 29:1 22:1 22:0 29:0
 ```
 
 ```bash
-chmod +x ~/.local/bin/handy-paste
+chmod +x ~/.local/bin/simoflow-paste
 ```
 
 Set **Paste Method** to **External Script** with this path.

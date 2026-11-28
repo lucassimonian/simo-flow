@@ -11,8 +11,8 @@ use crate::managers::transcription::StreamRouter;
 use crate::notices::NoticeCode;
 use crate::settings::{get_settings, write_settings, AppSettings, VadBackend};
 use crate::utils;
-use handy_recorder::{Channels, EndReason, ErrorKind, Recorder, RecorderConfig, StartError};
 use log::{debug, error, info, trace, warn};
+use recorder::{Channels, EndReason, ErrorKind, Recorder, RecorderConfig, StartError};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -308,8 +308,8 @@ impl OpenMicrophone {
 /// The notice for a recording that couldn't start.
 pub fn recording_notice_code(error: &anyhow::Error) -> NoticeCode {
     match error
-        .downcast_ref::<handy_recorder::Error>()
-        .map(handy_recorder::Error::kind)
+        .downcast_ref::<recorder::Error>()
+        .map(recorder::Error::kind)
     {
         Some(ErrorKind::PermissionDenied) => NoticeCode::MicPermissionDenied,
         // A missing selected microphone falls back to the default, so this
@@ -321,7 +321,7 @@ pub fn recording_notice_code(error: &anyhow::Error) -> NoticeCode {
 
 /* ──────────────────────────────────────────────────────────────── */
 
-/// A fresh detector for `backend`, without Handy's smoothing: what a
+/// A fresh detector for `backend`, without SimoFlow's smoothing: what a
 /// recording's VAD wraps, and what scores audio for long-form chunking, so
 /// every path uses the selected backend.
 pub fn create_detector(
@@ -410,11 +410,11 @@ fn microphone_config(
     }
 }
 
-fn open_microphone(config: RecorderConfig) -> Result<OpenMicrophone, handy_recorder::Error> {
+fn open_microphone(config: RecorderConfig) -> Result<OpenMicrophone, recorder::Error> {
     let failed = Arc::new(AtomicBool::new(false));
     let recorder = Recorder::open_with_failure_handler(config, {
         let failed = Arc::clone(&failed);
-        // handy-recorder logs the failure. The stream is rebuilt on the next
+        // recorder logs the failure. The stream is rebuilt on the next
         // start; a recording in progress keeps the audio captured before it.
         move |_| failed.store(true, Ordering::Release)
     })?;
@@ -428,7 +428,7 @@ fn open_microphone_on_channel(
     channel: Option<u16>,
     take_headset: bool,
     frames_per_chunk: usize,
-) -> Result<OpenMicrophone, handy_recorder::Error> {
+) -> Result<OpenMicrophone, recorder::Error> {
     match open_microphone(microphone_config(
         device.clone(),
         channel,
@@ -625,7 +625,7 @@ impl AudioRecordingManager {
         // itself succeeded. A backend enumeration error may be transient and
         // must not erase the user's persisted preference.
         let enumerate_started = Instant::now();
-        let (device, enumeration_succeeded) = match handy_recorder::list_input_devices() {
+        let (device, enumeration_succeeded) = match recorder::list_input_devices() {
             Ok(devices) => (
                 devices
                     .into_iter()
@@ -1363,7 +1363,7 @@ mod tests {
 
     /// A recorder error, without touching a device: the request is rejected
     /// before one is opened.
-    fn recorder_error() -> handy_recorder::Error {
+    fn recorder_error() -> recorder::Error {
         let config = RecorderConfig {
             sample_rate: Some(0),
             ..RecorderConfig::speech()
@@ -1382,8 +1382,8 @@ mod tests {
         let wrapped = anyhow::Error::new(error).context("Failed to start recorder");
         assert_eq!(
             wrapped
-                .downcast_ref::<handy_recorder::Error>()
-                .map(handy_recorder::Error::kind),
+                .downcast_ref::<recorder::Error>()
+                .map(recorder::Error::kind),
             Some(ErrorKind::UnsupportedFormat)
         );
         assert_eq!(recording_notice_code(&wrapped), NoticeCode::RecordingFailed);

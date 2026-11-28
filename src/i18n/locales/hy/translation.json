@@ -742,7 +742,7 @@
       "updateChecks": {
         "label": "Ստուգել թարմացումները",
         "description": "Ավտոմատ ստուգել SimoFlow-ի նոր տարբերակների առկայությունը",
-        "lockedDescription": "Անջատված է համակարգի կարգավորմամբ (HANDY_DISABLE_UPDATER)"
+        "lockedDescription": "Անջատված է համակարգի կարգավորմամբ (SIMOFLOW_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
         "title": "Նախադիտել նորույթները",

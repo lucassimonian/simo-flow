@@ -2,7 +2,7 @@
 // The product name is not translated, so it lives outside the i18n files.
 const PRODUCT_NAME = "SimoFlow";
 
-const HandyTextLogo = ({
+const SimoFlowTextLogo = ({
   width,
   height,
   className,
@@ -33,4 +33,4 @@ const HandyTextLogo = ({
   );
 };
 
-export default HandyTextLogo;
+export default SimoFlowTextLogo;

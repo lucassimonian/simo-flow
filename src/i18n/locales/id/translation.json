@@ -742,7 +742,7 @@
       "updateChecks": {
         "label": "Periksa Pembaruan",
         "description": "Periksa versi baru SimoFlow secara otomatis",
-        "lockedDescription": "Dinonaktifkan oleh konfigurasi sistem (HANDY_DISABLE_UPDATER)"
+        "lockedDescription": "Dinonaktifkan oleh konfigurasi sistem (SIMOFLOW_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
         "title": "Pratinjau Yang Baru",

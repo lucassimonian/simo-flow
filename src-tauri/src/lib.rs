@@ -40,10 +40,10 @@ pub use cli::CliArgs;
 use specta_typescript::{BigIntExportBehavior, Typescript};
 use tauri_specta::{collect_commands, collect_events, Builder};
 #[cfg(target_os = "linux")]
-pub use utils::apply_handy_gdk_backend;
+pub use utils::apply_simoflow_gdk_backend;
 pub use utils::env_flag_enabled;
 #[cfg(target_os = "linux")]
-pub use utils::{disable_gamescope_wsi_layer, gamescope_wsi_disabled_by_handy};
+pub use utils::{disable_gamescope_wsi_layer, gamescope_wsi_disabled_by_simoflow};
 
 use env_filter::Builder as EnvFilterBuilder;
 use managers::audio::AudioRecordingManager;
@@ -250,7 +250,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     // Choose the appropriate initial icon based on theme
     let initial_icon_path = tray::get_icon_path(initial_theme, tray::TrayIconState::Idle, false);
 
-    let mut tray_builder = TrayIconBuilder::with_id("handy")
+    let mut tray_builder = TrayIconBuilder::with_id("simoflow")
         .icon(
             Image::from_path(
                 app_handle
@@ -664,9 +664,9 @@ pub fn run(cli_args: CliArgs) {
     // Avoid ggml-metal residency-set teardown assertions when a native engine
     // outlives the Tauri shutdown sequence (#1902). This must happen before
     // transcribe-cpp initializes its Metal device. Advanced users can restore
-    // upstream residency behavior with HANDY_METAL_RESIDENCY=1.
+    // upstream residency behavior with SIMOFLOW_METAL_RESIDENCY=1.
     #[cfg(target_os = "macos")]
-    if std::env::var("HANDY_METAL_RESIDENCY").as_deref() == Ok("1") {
+    if std::env::var("SIMOFLOW_METAL_RESIDENCY").as_deref() == Ok("1") {
         // ggml treats GGML_METAL_NO_RESIDENCY as presence-based, so remove an
         // inherited value as well when explicitly opting back in.
         std::env::remove_var("GGML_METAL_NO_RESIDENCY");
@@ -751,8 +751,8 @@ pub fn run(cli_args: CliArgs) {
             shortcut::change_transcribe_accelerator_setting,
             shortcut::change_transcribe_gpu_device,
             shortcut::get_available_accelerators,
-            shortcut::handy_keys::start_handy_keys_recording,
-            shortcut::handy_keys::stop_handy_keys_recording,
+            shortcut::native_keys::start_native_keys_recording,
+            shortcut::native_keys::stop_native_keys_recording,
             secure_input::get_secure_input_status,
             secure_input::run_keyboard_diagnostic,
             trigger_update_check,
@@ -904,7 +904,7 @@ pub fn run(cli_args: CliArgs) {
         builder = builder.plugin(tauri_nspanel::init());
     }
 
-    // Single-instance forwards CLI args to an already-running Handy and exits.
+    // Single-instance forwards CLI args to an already-running SimoFlow and exits.
     // That would make the headless path
     // (--transcribe-file/--list-devices/--list-models) a silent no-op whenever the
     // app is already open, so skip it in headless mode and run a standalone
@@ -951,22 +951,22 @@ pub fn run(cli_args: CliArgs) {
         .setup(move |app| {
             #[cfg(target_os = "windows")]
             log::info!(
-                "Vulkan layer policy: VK_LOADER_LAYERS_DISABLE={:?}, HANDY_KEEP_VULKAN_IMPLICIT_LAYERS={}",
+                "Vulkan layer policy: VK_LOADER_LAYERS_DISABLE={:?}, SIMOFLOW_KEEP_VULKAN_IMPLICIT_LAYERS={}",
                 std::env::var_os("VK_LOADER_LAYERS_DISABLE"),
-                utils::env_flag_enabled("HANDY_KEEP_VULKAN_IMPLICIT_LAYERS"),
+                utils::env_flag_enabled("SIMOFLOW_KEEP_VULKAN_IMPLICIT_LAYERS"),
             );
             #[cfg(target_os = "linux")]
             log::info!(
-                "GTK backend: GDK_BACKEND={:?}, HANDY_GDK_BACKEND={:?} (applied: {})",
+                "GTK backend: GDK_BACKEND={:?}, SIMOFLOW_GDK_BACKEND={:?} (applied: {})",
                 std::env::var_os("GDK_BACKEND"),
-                std::env::var_os("HANDY_GDK_BACKEND"),
-                std::env::var("HANDY_GDK_BACKEND").is_ok_and(|v| !v.trim().is_empty()),
+                std::env::var_os("SIMOFLOW_GDK_BACKEND"),
+                std::env::var("SIMOFLOW_GDK_BACKEND").is_ok_and(|v| !v.trim().is_empty()),
             );
             #[cfg(target_os = "linux")]
             log::info!(
                 "Gamescope WSI layer policy: DISABLE_GAMESCOPE_WSI={:?} (set by SimoFlow: {})",
                 std::env::var_os("DISABLE_GAMESCOPE_WSI"),
-                utils::gamescope_wsi_disabled_by_handy(),
+                utils::gamescope_wsi_disabled_by_simoflow(),
             );
             system_languages::log_system_languages();
 
@@ -1051,7 +1051,7 @@ pub fn run(cli_args: CliArgs) {
             // Disable WebView2 browser accelerators (F5, F6, Ctrl+F, F12, ...).
             // A settings window has no use for them, and pressing F6 while
             // recording a shortcut was reported to turn the whole window white
-            // (cjpais/Handy#1940), likely by triggering WebView2 focus cycling.
+            // (lucassimonian/simo-flow#1940), likely by triggering WebView2 focus cycling.
             // DevTools stays enabled; only the F12 accelerator is lost.
             #[cfg(target_os = "windows")]
             {
@@ -1150,7 +1150,7 @@ pub fn run(cli_args: CliArgs) {
                 show_main_window(&app_handle);
             }
 
-            // Handy wasn't running, so no single-instance callback handles this flag; do it here (#2554).
+            // SimoFlow wasn't running, so no single-instance callback handles this flag; do it here (#2554).
             // Must stay at the end of setup(): recording starts immediately and needs the managers, tray and overlay.
             if cli_args.toggle_transcription {
                 signal_handle::send_transcription_input(&app_handle, "transcribe", "CLI");

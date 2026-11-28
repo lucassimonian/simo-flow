@@ -10,7 +10,7 @@ fn main() {
     // #2034; hook workaround for tauri-apps/tauri#8541). Runs first so GTK
     // never sees the forced value.
     #[cfg(target_os = "linux")]
-    simoflow_app_lib::apply_handy_gdk_backend();
+    simoflow_app_lib::apply_simoflow_gdk_backend();
 
     simoflow_app_lib::webkit_renderer::apply();
 
@@ -19,7 +19,7 @@ fn main() {
         // Avoid overlay/capture layer crashes (#2049). Set before backend
         // initialization, preserving user overrides.
         if std::env::var_os("VK_LOADER_LAYERS_DISABLE").is_none()
-            && !simoflow_app_lib::env_flag_enabled("HANDY_KEEP_VULKAN_IMPLICIT_LAYERS")
+            && !simoflow_app_lib::env_flag_enabled("SIMOFLOW_KEEP_VULKAN_IMPLICIT_LAYERS")
         {
             std::env::set_var("VK_LOADER_LAYERS_DISABLE", "~implicit~");
         }

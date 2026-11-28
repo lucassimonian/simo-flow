@@ -352,18 +352,18 @@ fn load(
 }
 
 /// Debug-build fault injection for exercising crash/hang recovery:
-/// `HANDY_WORKER_FAULT=<abort|segv|hang|backend>@<init|list|load|run|feed|finalize>`
+/// `SIMOFLOW_WORKER_FAULT=<abort|segv|hang|backend>@<init|list|load|run|feed|finalize>`
 /// (`abort` is what `GGML_ASSERT` ends in, `segv` a real invalid memory write,
 /// `backend` a backend error such as a lost device, which returns true so the
 /// caller answers with it; only at `run`, `feed` and `finalize`)
-/// (`init` is backend registration, before the hello). With `HANDY_WORKER_FAULT_ONCE=<marker
+/// (`init` is backend registration, before the hello). With `SIMOFLOW_WORKER_FAULT_ONCE=<marker
 /// path>` it fires only in the first worker to reach that stage (the marker
-/// file records that it fired). With `HANDY_WORKER_FAULT_GPU_ONLY=1` it fires
+/// file records that it fired). With `SIMOFLOW_WORKER_FAULT_GPU_ONLY=1` it fires
 /// only on a GPU (backend init and device listing count as GPU work unless
 /// the worker is CPU-only), so recovery on CPU can succeed.
 #[cfg(debug_assertions)]
 fn inject_fault(stage: &str, on_gpu: bool) -> bool {
-    let Ok(spec) = std::env::var("HANDY_WORKER_FAULT") else {
+    let Ok(spec) = std::env::var("SIMOFLOW_WORKER_FAULT") else {
         return false;
     };
     let Some((kind, at)) = spec.split_once('@') else {
@@ -372,10 +372,10 @@ fn inject_fault(stage: &str, on_gpu: bool) -> bool {
     if at != stage {
         return false;
     }
-    if !on_gpu && std::env::var_os("HANDY_WORKER_FAULT_GPU_ONLY").is_some() {
+    if !on_gpu && std::env::var_os("SIMOFLOW_WORKER_FAULT_GPU_ONLY").is_some() {
         return false;
     }
-    if let Some(marker) = std::env::var_os("HANDY_WORKER_FAULT_ONCE") {
+    if let Some(marker) = std::env::var_os("SIMOFLOW_WORKER_FAULT_ONCE") {
         if std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -455,7 +455,7 @@ fn init_logger() {
 }
 
 /// SIGUSR2 toggles transcription in the app (and WebKitGTK uses SIGUSR1).
-/// Aimed at Handy by name, e.g. the README's `pkill -USR2 -n handy`, one
+/// Aimed at SimoFlow by name, e.g. the README's `pkill -USR2 -n simoflow`, one
 /// can reach this worker instead, and its default action would kill it.
 #[cfg(unix)]
 fn ignore_app_signals() {
@@ -467,13 +467,13 @@ fn ignore_app_signals() {
 }
 
 /// Started from /proc/self/exe, the kernel names this process "exe". Name it
-/// as Handy's, but not `handy`: `pkill`/`killall` match names case-sensitively,
-/// so `pkill -USR2 -n handy` keeps reaching the app, never this newer process.
+/// as SimoFlow's, but not `simoflow`: `pkill`/`killall` match names case-sensitively,
+/// so `pkill -USR2 -n simoflow` keeps reaching the app, never this newer process.
 #[cfg(target_os = "linux")]
 fn set_process_name() {
     // SAFETY: PR_SET_NAME copies a NUL-terminated name of up to 16 bytes.
     unsafe {
-        libc::prctl(libc::PR_SET_NAME, c"Handy-worker".as_ptr());
+        libc::prctl(libc::PR_SET_NAME, c"SimoFlow-worker".as_ptr());
     }
 }
 

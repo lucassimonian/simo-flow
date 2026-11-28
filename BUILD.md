@@ -101,7 +101,7 @@ This compiles a release binary and generates platform-specific bundles (deb, rpm
 
 ## Linux Install (from source)
 
-The raw binary (`src-tauri/target/release/handy`) cannot run standalone — it needs Tauri resource files (tray icons, sounds, VAD model) to be co-located at the expected path.
+The raw binary (`src-tauri/target/release/simoflow`) cannot run standalone — it needs Tauri resource files (tray icons, sounds, VAD model) to be co-located at the expected path.
 
 **Install from the deb bundle** (works on any Linux distro):
 
@@ -109,7 +109,7 @@ The raw binary (`src-tauri/target/release/handy`) cannot run standalone — it n
 cd /tmp
 ar x /path/to/SimoFlow/src-tauri/target/release/bundle/deb/SimoFlow_*_amd64.deb data.tar.gz
 tar xzf data.tar.gz
-sudo cp usr/bin/handy /usr/bin/
+sudo cp usr/bin/simoflow /usr/bin/
 sudo cp -a usr/lib/. /usr/lib/
 sudo cp -r usr/share/icons/hicolor/* /usr/share/icons/hicolor/
 sudo cp usr/share/applications/SimoFlow.desktop /usr/share/applications/
@@ -120,7 +120,7 @@ The runtime libraries live in the app-private `/usr/lib/SimoFlow/` (on the binar
 After subsequent rebuilds, copy the binary and any refreshed runtime libraries:
 
 ```bash
-sudo cp src-tauri/target/release/handy /usr/bin/
+sudo cp src-tauri/target/release/simoflow /usr/bin/
 sudo mkdir -p /usr/lib/SimoFlow
 sudo cp -a src-tauri/transcribe-libs/. /usr/lib/SimoFlow/
 ```
@@ -139,8 +139,8 @@ After installing the final bundle at `/Applications/SimoFlow.app`, quit SimoFlow
 stale Accessibility record, then reopen it:
 
 ```bash
-osascript -e 'tell application id "com.pais.handy" to quit' || true
-tccutil reset Accessibility com.pais.handy
+osascript -e 'tell application id "com.lucassimonian.simoflow" to quit' || true
+tccutil reset Accessibility com.lucassimonian.simoflow
 open /Applications/SimoFlow.app
 ```
 
@@ -243,11 +243,11 @@ and `bun run tauri build` work normally.
 
 ### Windows `tauri build` fails at bundling with `program not found`
 
-If the build compiles all the way to `Built application at: ...\handy.exe` and
+If the build compiles all the way to `Built application at: ...\simoflow.exe` and
 then fails with:
 
 ```
-Signing C:\...\handy.exe with a custom signing command
+Signing C:\...\simoflow.exe with a custom signing command
 failed to bundle project `program not found`
 ```
 

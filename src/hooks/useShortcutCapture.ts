@@ -13,7 +13,7 @@ import {
   type OSType,
 } from "@/lib/utils/keyboard";
 
-interface HandyKeysEvent {
+interface NativeKeysEvent {
   modifiers: string[];
   key: string | null;
   is_key_down: boolean;
@@ -21,7 +21,7 @@ interface HandyKeysEvent {
 }
 
 /**
- * Records a new binding via handy-keys events, or this window's key events
+ * Records a new binding via hotkeys events, or this window's key events
  * with all bindings suspended. `inert` records without saving;
  * `escapeCancels` makes Escape exit instead of recording.
  */
@@ -36,20 +36,20 @@ export const useShortcutCapture = (
 ) => {
   const { t } = useTranslation();
   const { getSetting, updateBinding } = useSettings();
-  const handyKeys =
-    !inert && getSetting("keyboard_implementation") === "handy_keys";
+  const nativeKeys =
+    !inert && getSetting("keyboard_implementation") === "native_keys";
   const [capturing, setCapturing] = useState(false);
   const [partial, setPartial] = useState("");
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
 
   // What the capture holds in the backend, released on end or unmount.
-  const held = useRef<"handyKeys" | "bindings" | null>(null);
+  const held = useRef<"nativeKeys" | "bindings" | null>(null);
   const release = useCallback(async () => {
     const was = held.current;
     held.current = null;
-    if (was === "handyKeys")
-      await commands.stopHandyKeysRecording().catch(console.error);
+    if (was === "nativeKeys")
+      await commands.stopNativeKeysRecording().catch(console.error);
     else if (was === "bindings")
       await commands.resumeAllBindings().catch(console.error);
   }, []);
@@ -87,11 +87,11 @@ export const useShortcutCapture = (
   /** Resolves to whether capture began. */
   const start = useCallback(async () => {
     if (held.current) return false;
-    if (handyKeys) {
+    if (nativeKeys) {
       // Refused while macOS Secure Input is on (no key events would arrive);
       // the backend also shows the warning banner the notice points at.
       const result = await commands
-        .startHandyKeysRecording(bindingId)
+        .startNativeKeysRecording(bindingId)
         .catch((error) => ({ status: "error" as const, error: String(error) }));
       if (result.status === "error") {
         if (String(result.error).includes("secure-input-active")) {
@@ -111,7 +111,7 @@ export const useShortcutCapture = (
         }
         return false;
       }
-      held.current = "handyKeys";
+      held.current = "nativeKeys";
     } else if (!inert) {
       await commands.suspendAllBindings().catch(console.error);
       held.current = "bindings";
@@ -119,7 +119,7 @@ export const useShortcutCapture = (
     setPartial("");
     setCapturing(true);
     return true;
-  }, [bindingId, handyKeys, inert, t]);
+  }, [bindingId, nativeKeys, inert, t]);
 
   const cancel = useCallback(() => {
     if (capturing) finish();
@@ -137,13 +137,13 @@ export const useShortcutCapture = (
     return () => window.removeEventListener("keydown", onKey, true);
   }, [capturing, escapeCancels, finish]);
 
-  // handy-keys: the backend reports keys while recording.
+  // hotkeys: the backend reports keys while recording.
   useEffect(() => {
-    if (!capturing || !handyKeys) return;
+    if (!capturing || !nativeKeys) return;
     let keyed = "";
     let modifierOnly = "";
     let stopped = false;
-    const pending = listen<HandyKeysEvent>("handy-keys-event", (event) => {
+    const pending = listen<NativeKeysEvent>("hotkeys-event", (event) => {
       if (stopped) return;
       const { hotkey_string, is_key_down, key, modifiers } = event.payload;
       if (is_key_down && hotkey_string) {
@@ -168,11 +168,11 @@ export const useShortcutCapture = (
       stopped = true;
       pending.then((unlisten) => unlisten());
     };
-  }, [capturing, handyKeys, commit]);
+  }, [capturing, nativeKeys, commit]);
 
   // Tauri shortcuts: this window's own key events.
   useEffect(() => {
-    if (!capturing || handyKeys) return;
+    if (!capturing || nativeKeys) return;
     const pressed = new Set<string>();
     const recorded: string[] = [];
     const onDown = (e: KeyboardEvent) => {
@@ -198,7 +198,7 @@ export const useShortcutCapture = (
       window.removeEventListener("keydown", onDown);
       window.removeEventListener("keyup", onUp);
     };
-  }, [capturing, handyKeys, commit, escapeCancels, osType]);
+  }, [capturing, nativeKeys, commit, escapeCancels, osType]);
 
   return { capturing, partial, start, cancel };
 };

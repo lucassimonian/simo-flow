@@ -40,6 +40,15 @@ and `bun run build`.
 `~/Library/Application Support/com.lucassimonian.simoflow/`: settings, history
 and downloaded models. Nothing is sent anywhere.
 
+## Shortcuts stop working (Secure Input)
+
+While macOS Secure Input is on, no app can see your key presses, so the
+dictation shortcut does nothing. SimoFlow shows a banner when this happens.
+Secure Input is turned on by a focused password field, by Terminal's
+**Secure Keyboard Entry** menu item, and sometimes stays stuck after the login
+screen. Close the password prompt or turn off Secure Keyboard Entry; if it
+stays stuck, log out and back in.
+
 ## License
 
 MIT. See [LICENSE](LICENSE). Third-party notices are in

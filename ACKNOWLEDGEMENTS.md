@@ -1,11 +1,12 @@
-# Acknowledgements
+# Third-party software notices
 
 SimoFlow includes open-source software. The notices below are reproduced as
 their licences require.
 
-## Handy
+## Application source
 
-https://github.com/cjpais/Handy (commit e95d488)
+Portions of this software are derived from software licensed under the
+following terms:
 
 ```
 MIT License
@@ -35,24 +36,21 @@ SOFTWARE.
 
 The speech engine is compiled into the app from the `transcribe-cpp-sys` crate.
 Each component below is licensed under the MIT License, with the same
-permission notice and disclaimer as the Handy licence above, and carries its
-own copyright line:
+permission notice and disclaimer as above, and carries its own copyright line:
 
-- **transcribe.cpp** — https://github.com/handy-computer/transcribe.cpp
-  Copyright (c) 2026 The transcribe.cpp authors
-- **ggml** — https://github.com/ggml-org/ggml
-  Copyright (c) 2023-2026 The ggml authors
-- **Silero VAD** — https://github.com/snakers4/silero-vad (also the model
-  shipped as `resources/models/silero-vad-v6.2-F32.gguf`)
-  Copyright (c) 2020-present Silero Team
-- **miniz** — https://github.com/richgel999/miniz
-  Copyright 2013-2014 RAD Game Tools and Valve Software
-  Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
-  All Rights Reserved.
+- **transcribe.cpp**: Copyright (c) 2026 The transcribe.cpp authors
+- **ggml** (https://github.com/ggml-org/ggml): Copyright (c) 2023-2026 The
+  ggml authors
+- **Silero VAD** (https://github.com/snakers4/silero-vad), also the model
+  shipped as `resources/models/silero-vad-v6.2-F32.gguf`: Copyright (c)
+  2020-present Silero Team
+- **miniz** (https://github.com/richgel999/miniz): Copyright 2013-2014 RAD Game
+  Tools and Valve Software; Copyright 2010-2014 Rich Geldreich and Tenacious
+  Software LLC; All Rights Reserved.
 
 ## Noto Sans CJK
 
-https://github.com/notofonts/noto-cjk — a subset ships as
+https://github.com/notofonts/noto-cjk. A subset ships as
 `src/assets/fonts/cjk-subset.woff2`. Copyright 2014-2021 Adobe
 (http://www.adobe.com/), with Reserved Font Name 'Source'. Licensed under the
 SIL Open Font License, Version 1.1 (https://openfontlicense.org). The full

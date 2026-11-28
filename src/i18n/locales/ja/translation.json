@@ -742,7 +742,7 @@
       "updateChecks": {
         "label": "アップデートを確認",
         "description": "SimoFlow の新しいバージョンを自動的にチェック",
-        "lockedDescription": "システム設定により無効化されています (HANDY_DISABLE_UPDATER)"
+        "lockedDescription": "システム設定により無効化されています (SIMOFLOW_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
         "title": "新機能をプレビュー",

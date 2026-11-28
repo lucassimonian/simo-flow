@@ -742,7 +742,7 @@
       "updateChecks": {
         "label": "ตรวจสอบการอัปเดต",
         "description": "ตรวจสอบเวอร์ชันใหม่ของ SimoFlow โดยอัตโนมัติ",
-        "lockedDescription": "ถูกปิดใช้งานโดยการตั้งค่าระบบ (HANDY_DISABLE_UPDATER)"
+        "lockedDescription": "ถูกปิดใช้งานโดยการตั้งค่าระบบ (SIMOFLOW_DISABLE_UPDATER)"
       },
       "whatsNewPreview": {
         "title": "ดูตัวอย่างหน้า “มีอะไรใหม่”",
