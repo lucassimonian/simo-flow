@@ -6,8 +6,8 @@
 
 ## Checklist
 
-- [ ] `./.venv/bin/python -m pytest tests/test_units.py -q` passes
-- [ ] The app still launches (`./.venv/bin/python -m engine`)
+- [ ] `.claude/skills/verify-changes/check.sh` passes (lint, build, cargo test, clippy)
+- [ ] The app still launches (`bun run tauri dev`)
 - [ ] Added/updated a test for any logic change
 - [ ] Updated `CHANGELOG.md` if user-facing
 - [ ] No audio, transcripts, or user data leaves the machine
