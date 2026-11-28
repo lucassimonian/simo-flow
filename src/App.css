@@ -39,8 +39,9 @@
 /* Onboarding's scale in px (rem steps land on fractions at a 15px root).
    Names avoid Tailwind's defaults, which Settings still uses. */
 @theme {
+  /* Apple's own UI font (SF Pro), not the rounded variant. */
   --font-display:
-    ui-rounded, "SF Pro Rounded", system-ui, -apple-system,
+    system-ui, -apple-system,
     "Segoe UI Variable Display", "Segoe UI", sans-serif;
   --font-ui:
     system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto,
