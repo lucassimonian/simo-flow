@@ -1,4 +1,3 @@
-use crate::utils;
 use log::{debug, warn};
 use serde::de::{self, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -605,7 +604,7 @@ fn default_autostart_enabled() -> bool {
 }
 
 fn default_update_checks_enabled() -> bool {
-    true
+    false
 }
 
 fn default_show_whats_new_on_update() -> bool {
@@ -725,66 +724,13 @@ fn default_show_tray_icon() -> bool {
 }
 
 fn default_post_process_provider_id() -> String {
-    "openai".to_string()
+    "custom".to_string()
 }
 
 fn default_post_process_providers() -> Vec<PostProcessProvider> {
-    let mut providers = vec![
-        PostProcessProvider {
-            id: "openai".to_string(),
-            label: "OpenAI".to_string(),
-            base_url: "https://api.openai.com/v1".to_string(),
-            allow_base_url_edit: false,
-            models_endpoint: Some("/models".to_string()),
-            supports_structured_output: true,
-            api_format: PostProcessApiFormat::OpenAi,
-        },
-        PostProcessProvider {
-            id: "zai".to_string(),
-            label: "Z.AI".to_string(),
-            base_url: "https://api.z.ai/api/paas/v4".to_string(),
-            allow_base_url_edit: false,
-            models_endpoint: Some("/models".to_string()),
-            supports_structured_output: true,
-            api_format: PostProcessApiFormat::OpenAi,
-        },
-        PostProcessProvider {
-            id: "openrouter".to_string(),
-            label: "OpenRouter".to_string(),
-            base_url: "https://openrouter.ai/api/v1".to_string(),
-            allow_base_url_edit: false,
-            models_endpoint: Some("/models".to_string()),
-            supports_structured_output: true,
-            api_format: PostProcessApiFormat::OpenAi,
-        },
-        PostProcessProvider {
-            id: "anthropic".to_string(),
-            label: "Anthropic".to_string(),
-            base_url: "https://api.anthropic.com/v1".to_string(),
-            allow_base_url_edit: false,
-            models_endpoint: Some("/models".to_string()),
-            supports_structured_output: false,
-            api_format: PostProcessApiFormat::Anthropic,
-        },
-        PostProcessProvider {
-            id: "groq".to_string(),
-            label: "Groq".to_string(),
-            base_url: "https://api.groq.com/openai/v1".to_string(),
-            allow_base_url_edit: false,
-            models_endpoint: Some("/models".to_string()),
-            supports_structured_output: false,
-            api_format: PostProcessApiFormat::OpenAi,
-        },
-        PostProcessProvider {
-            id: "cerebras".to_string(),
-            label: "Cerebras".to_string(),
-            base_url: "https://api.cerebras.ai/v1".to_string(),
-            allow_base_url_edit: false,
-            models_endpoint: Some("/models".to_string()),
-            supports_structured_output: true,
-            api_format: PostProcessApiFormat::OpenAi,
-        },
-    ];
+    // SimoFlow is offline only: no cloud providers. Apple Intelligence runs
+    // on-device and the custom provider defaults to a local Ollama server.
+    let mut providers = Vec::new();
 
     // Note: We always include Apple Intelligence on macOS ARM64 without checking availability
     // at startup. The availability check is deferred to when the user actually tries to use it
@@ -802,17 +748,6 @@ fn default_post_process_providers() -> Vec<PostProcessProvider> {
             api_format: PostProcessApiFormat::OpenAi,
         });
     }
-
-    // AWS Bedrock via Mantle (OpenAI-compatible endpoint)
-    providers.push(PostProcessProvider {
-        id: "bedrock_mantle".to_string(),
-        label: "AWS Bedrock (Mantle)".to_string(),
-        base_url: "https://bedrock-mantle.us-east-1.api.aws/v1".to_string(),
-        allow_base_url_edit: false,
-        models_endpoint: Some("/models".to_string()),
-        supports_structured_output: true,
-        api_format: PostProcessApiFormat::OpenAi,
-    });
 
     // Custom provider always comes last
     providers.push(PostProcessProvider {
@@ -889,7 +824,38 @@ fn default_typing_tool() -> TypingTool {
 
 fn ensure_post_process_defaults(settings: &mut AppSettings) -> bool {
     let mut changed = false;
-    for provider in default_post_process_providers() {
+    let defaults = default_post_process_providers();
+
+    // Drop providers this build no longer offers (the removed cloud ones),
+    // with their saved keys and models, so a store from an older build can
+    // never send a transcript off the machine.
+    let is_offered = |id: &str| defaults.iter().any(|p| p.id == id);
+    let before = settings.post_process_providers.len();
+    settings.post_process_providers.retain(|p| {
+        let keep = is_offered(&p.id);
+        if !keep {
+            warn!("Removing unsupported post-processing provider '{}'", p.id);
+        }
+        keep
+    });
+    changed |= settings.post_process_providers.len() != before;
+    let before = settings.post_process_api_keys.len() + settings.post_process_models.len();
+    settings
+        .post_process_api_keys
+        .retain(|id, _| is_offered(id));
+    settings.post_process_models.retain(|id, _| is_offered(id));
+    changed |= settings.post_process_api_keys.len() + settings.post_process_models.len() != before;
+    if !is_offered(&settings.post_process_provider_id) {
+        warn!(
+            "Selected post-processing provider '{}' is not offered; falling back to '{}'",
+            settings.post_process_provider_id,
+            default_post_process_provider_id()
+        );
+        settings.post_process_provider_id = default_post_process_provider_id();
+        changed = true;
+    }
+
+    for provider in defaults {
         // Use match to do a single lookup - either sync existing or add new
         match settings
             .post_process_providers
@@ -1407,73 +1373,10 @@ fn os_languages() -> &'static [String] {
     }
 }
 
-/// How this build was packaged, as far as the updater is concerned. Mirrors
-/// the Linux cases of `tauri::utils::platform::BundleType`; `Other` covers
-/// every other stamped type and `None` (at the call site) a binary the bundler
-/// did not stamp, such as a source, AUR or other distro build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-enum BundleKind {
-    AppImage,
-    Deb,
-    Rpm,
-    Other,
-}
-
-/// Whether the updater plugin can install an update on Linux. It runs
-/// `dpkg -i` for a deb build, `rpm -U` for an rpm build, and otherwise swaps
-/// the running AppImage. A build with no bundle type, or one whose tool is
-/// missing (the deb repacked for Arch), would only fail after a password
-/// prompt. Pure so it can be tested on any OS.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn linux_self_update_possible(kind: Option<BundleKind>, has_tool: impl Fn(&str) -> bool) -> bool {
-    match kind {
-        Some(BundleKind::AppImage) => true,
-        Some(BundleKind::Deb) => has_tool("dpkg"),
-        Some(BundleKind::Rpm) => has_tool("rpm"),
-        Some(BundleKind::Other) | None => false,
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn self_update_possible() -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    use tauri::utils::config::BundleType;
-    use tauri::utils::platform::bundle_type;
-
-    let kind = bundle_type().map(|b| match b {
-        BundleType::AppImage => BundleKind::AppImage,
-        BundleType::Deb => BundleKind::Deb,
-        BundleType::Rpm => BundleKind::Rpm,
-        _ => BundleKind::Other,
-    });
-    let has_tool = |name: &str| {
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        std::env::split_paths(&path)
-            .chain(["/usr/bin", "/bin", "/usr/sbin", "/sbin"].map(std::path::PathBuf::from))
-            .any(|dir| {
-                std::fs::metadata(dir.join(name))
-                    .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-                    .unwrap_or(false)
-            })
-    };
-    linux_self_update_possible(kind, has_tool)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn self_update_possible() -> bool {
-    true
-}
-
-/// Update checks are forced off (without touching the persisted setting) when
-/// `HANDY_DISABLE_UPDATER` is set — e.g. by the Nix package, since self-update
-/// can't work against an immutable /nix/store install — or when this build
-/// cannot install its own update (see `linux_self_update_possible`).
+/// SimoFlow ships without an updater: update checks are always off, so the
+/// tray item is hidden, the check command is a no-op and the setting is locked.
 pub fn update_checks_forced_disabled() -> bool {
-    use std::sync::OnceLock;
-    static IS_UPDATER_DISABLED: OnceLock<bool> = OnceLock::new();
-    *IS_UPDATER_DISABLED
-        .get_or_init(|| utils::env_flag_enabled("HANDY_DISABLE_UPDATER") || !self_update_possible())
+    true
 }
 
 /// Effective updater state: the user's stored preference, overridden to `false`
@@ -2096,21 +1999,86 @@ mod tests {
 
     #[test]
     fn post_process_defaults_sync_builtin_api_format_but_keep_custom() {
+        // The cloud built-ins are gone; Apple Intelligence (Apple Silicon only)
+        // is the remaining built-in with a fixed format.
         let mut settings = get_default_settings();
         for provider in settings.post_process_providers.iter_mut() {
             match provider.id.as_str() {
-                // Settings saved before the built-in provider moved to Messages
-                "anthropic" => provider.api_format = PostProcessApiFormat::OpenAi,
+                APPLE_INTELLIGENCE_PROVIDER_ID => {
+                    provider.api_format = PostProcessApiFormat::Anthropic
+                }
                 "custom" => provider.api_format = PostProcessApiFormat::Anthropic,
                 _ => {}
             }
         }
 
-        assert!(ensure_post_process_defaults(&mut settings));
+        let apple_present = settings
+            .post_process_provider(APPLE_INTELLIGENCE_PROVIDER_ID)
+            .is_some();
+        assert_eq!(ensure_post_process_defaults(&mut settings), apple_present);
 
         let format_of = |id: &str| settings.post_process_provider(id).unwrap().api_format;
-        assert_eq!(format_of("anthropic"), PostProcessApiFormat::Anthropic);
+        if apple_present {
+            assert_eq!(
+                format_of(APPLE_INTELLIGENCE_PROVIDER_ID),
+                PostProcessApiFormat::OpenAi
+            );
+        }
         assert_eq!(format_of("custom"), PostProcessApiFormat::Anthropic);
+    }
+
+    const OFFLINE_PROVIDER_IDS: [&str; 2] = [APPLE_INTELLIGENCE_PROVIDER_ID, "custom"];
+
+    #[test]
+    fn default_post_process_providers_are_offline_only() {
+        let settings = get_default_settings();
+        for provider in &settings.post_process_providers {
+            assert!(
+                OFFLINE_PROVIDER_IDS.contains(&provider.id.as_str()),
+                "cloud provider '{}' is in the defaults",
+                provider.id
+            );
+        }
+        for id in settings.post_process_api_keys.0.keys() {
+            assert!(
+                OFFLINE_PROVIDER_IDS.contains(&id.as_str()),
+                "api key slot '{id}'"
+            );
+        }
+        assert!(settings.active_post_process_provider().is_some());
+        assert_eq!(settings.post_process_provider_id, "custom");
+    }
+
+    #[test]
+    fn saved_cloud_provider_is_removed_and_falls_back_to_local() {
+        // A store written by Handy with OpenAI selected and a key saved.
+        let mut settings = get_default_settings();
+        settings.post_process_providers.push(PostProcessProvider {
+            id: "openai".to_string(),
+            label: "OpenAI".to_string(),
+            base_url: "https://api.openai.com/v1".to_string(),
+            allow_base_url_edit: false,
+            models_endpoint: Some("/models".to_string()),
+            supports_structured_output: true,
+            api_format: PostProcessApiFormat::OpenAi,
+        });
+        settings.post_process_provider_id = "openai".to_string();
+        settings
+            .post_process_api_keys
+            .insert("openai".to_string(), "sk-saved".to_string());
+        settings
+            .post_process_models
+            .insert("openai".to_string(), "gpt-4o-mini".to_string());
+
+        assert!(ensure_post_process_defaults(&mut settings));
+
+        assert!(settings.post_process_provider("openai").is_none());
+        assert!(!settings.post_process_api_keys.contains_key("openai"));
+        assert!(!settings.post_process_models.contains_key("openai"));
+        assert_eq!(settings.post_process_provider_id, "custom");
+        assert!(settings.active_post_process_provider().is_some());
+        // Converges: a second pass changes nothing.
+        assert!(!ensure_post_process_defaults(&mut settings));
     }
 
     #[test]
@@ -2140,35 +2108,5 @@ mod tests {
         let out = format!("{:?}", map);
         assert!(!out.contains("secret"));
         assert!(out.contains("[REDACTED]"));
-    }
-
-    #[test]
-    fn linux_self_update_possible_depends_on_bundle_and_tool() {
-        let all = |_: &str| true;
-        let none = |_: &str| false;
-        let only = |want: &'static str| move |name: &str| name == want;
-
-        assert!(linux_self_update_possible(Some(BundleKind::AppImage), none));
-        assert!(linux_self_update_possible(Some(BundleKind::Deb), all));
-        assert!(linux_self_update_possible(
-            Some(BundleKind::Deb),
-            only("dpkg")
-        ));
-        assert!(!linux_self_update_possible(Some(BundleKind::Deb), none));
-        assert!(!linux_self_update_possible(
-            Some(BundleKind::Deb),
-            only("rpm")
-        ));
-        assert!(linux_self_update_possible(
-            Some(BundleKind::Rpm),
-            only("rpm")
-        ));
-        assert!(!linux_self_update_possible(Some(BundleKind::Rpm), none));
-        assert!(!linux_self_update_possible(
-            Some(BundleKind::Rpm),
-            only("dpkg")
-        ));
-        assert!(!linux_self_update_possible(Some(BundleKind::Other), all));
-        assert!(!linux_self_update_possible(None, all));
     }
 }
