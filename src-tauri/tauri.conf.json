@@ -28,7 +28,8 @@
     "createUpdaterArtifacts": false,
     "targets": "all",
     "resources": {
-      "resources/**/*": "resources/",
+      "resources/*.*": "resources/",
+      "resources/models/*": "resources/models/",
       "../ACKNOWLEDGEMENTS.md": "ACKNOWLEDGEMENTS.md"
     },
     "license": "MIT",
