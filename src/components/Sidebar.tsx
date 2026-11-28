@@ -2,7 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 import { Cog, FlaskConical, History, Info, Sparkles, Cpu } from "lucide-react";
 import SimoFlowTextLogo from "./icons/SimoFlowTextLogo";
-import SimoFlowHand from "./icons/SimoFlowHand";
+import SimoFlowMark from "./icons/SimoFlowMark";
 import { useSettings } from "../hooks/useSettings";
 import {
   GeneralSettings,
@@ -34,7 +34,7 @@ interface SectionConfig {
 export const SECTIONS_CONFIG = {
   general: {
     labelKey: "sidebar.general",
-    icon: SimoFlowHand,
+    icon: SimoFlowMark,
     component: GeneralSettings,
     enabled: () => true,
   },
