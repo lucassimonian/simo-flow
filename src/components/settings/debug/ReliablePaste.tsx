@@ -24,7 +24,7 @@ export const ReliablePasteToggle: React.FC<ReliablePasteToggleProps> = ({
 
   return (
     <ToggleSwitch
-      checked={getSetting("reliable_paste") ?? false}
+      checked={getSetting("reliable_paste") ?? true}
       onChange={(enabled) => updateSetting("reliable_paste", enabled)}
       isUpdating={isUpdating("reliable_paste")}
       label={t("settings.debug.reliablePaste.title")}
