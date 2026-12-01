@@ -2,4 +2,4 @@ blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
     url: https://github.com/lucassimonian/simo-flow/security/advisories/new
-    about: Please report security issues privately, not as a public issue (see SECURITY.md).
+    about: Please report security issues privately, not as a public issue.

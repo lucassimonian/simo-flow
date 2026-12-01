@@ -1,144 +1,246 @@
 # AGENTS.md
 
-Context for AI agents working on Simo Flow. `README.md` explains what the project
-*is* and how a human installs it — read that first. This file covers what will
-break if you change it carelessly.
+This file provides guidance to AI coding assistants working with code in this repository.
 
-Simo Flow is a local, offline dictation app for macOS: hold `fn`, speak, release,
-and the text is pasted at your cursor. Menu-bar app (rumps) + whisper.cpp +
-Ollama, all on-device. ~2,000 lines of Python. macOS only, by design.
+## Development Commands
 
-## Commands
+**Prerequisites:**
+
+- [Rust](https://rustup.rs/) (latest stable)
+- [Bun](https://bun.sh/) package manager
+
+**Core Development:**
 
 ```bash
-./.venv/bin/python -m engine                       # run in the foreground
-./simo restart                                     # restart the installed LaunchAgent
-./simo log                                         # tail ~/.simo-flow.log
-./simo rehearse [seconds] [text]                   # rehearse the paste path (see below)
+# Install dependencies
+bun install
 
-./.venv/bin/python -m pytest tests/ -q --ignore=tests/test_pipeline.py   # CI suite
-./.venv/bin/python -m pytest tests/test_pipeline.py -q                   # needs mic + models + Ollama
-./.venv/bin/python -m engine.stt                   # every module has its own self-check
+# Run in development mode
+bun run tauri dev
+# If cmake error on macOS:
+CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri dev
+
+# Build for production
+bun run tauri build
+
+# Frontend only development
+bun run dev        # Start Vite dev server
+bun run build      # Build frontend (TypeScript + Vite)
+bun run preview    # Preview built frontend
 ```
 
-`./simo rehearse` pauses so you can switch windows on purpose, then reports where
-the paste landed and whether the clipboard survived. It is the only way to
-reproduce the wrong-window class of bug on demand — use it after any change to
-`engine/inject.py`.
+**Linting and Formatting (run before committing):**
 
-## Hard invariants — do not "improve" these
+```bash
+bun run lint              # ESLint for frontend
+bun run lint:fix          # ESLint with auto-fix
+bun run format            # Prettier + cargo fmt
+bun run format:check      # Check formatting without changes
+bun run format:frontend   # Prettier only
+bun run format:backend    # cargo fmt only
+```
 
-1. **Never move or rename the repo directory.** macOS grants Input Monitoring and
-   Accessibility to `<repo>/.venv/bin/python3.11` by path, the LaunchAgent plist
-   hard-codes the repo path, and the venv contains absolute paths. Moving it
-   silently breaks dictation. If a move is unavoidable: `./simo uninstall` → move →
-   recreate the venv → `./simo install` → re-grant **both** permissions → `./simo restart`.
+**Model Setup (Required for Development):**
 
-2. **`print()` is deliberate. Do not convert it to `logging`.** `_tee_logs()` in
-   `engine/__main__.py` mirrors stdout/stderr to `~/.simo-flow.log` (mode `0600`)
-   so failures survive a closed terminal and a launchd start with no terminal at all.
+```bash
+mkdir -p src-tauri/resources/models
+curl -L -o src-tauri/resources/models/silero-vad-v6.2-F32.gguf https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/main/silero-vad-v6.2-F32.gguf
+```
 
-3. **`polish._is_rewrite` is load-bearing safety, not a heuristic.** It enforces
-   that LLM cleanup is a *deletion-only* transformation of the transcript:
-   ordered subsequence + every negator retained + most content words retained.
-   It exists because a 3B chat model will answer a dictated question instead of
-   cleaning it. Loosening any of the three checks reintroduces shipped bugs.
-   Locked down by `tests/test_polish_properties.py` (Hypothesis) — if you change
-   the guard, those properties must still pass.
+For detailed platform-specific build setup, see [BUILD.md](BUILD.md).
 
-4. **The mic opens per-utterance and closes immediately.** Do not make the stream
-   persistent for latency. A held-open stream keeps macOS's orange
-   microphone-in-use indicator lit for the app's whole lifetime, which for a
-   privacy-first tool wrongly signals "always listening".
+## Architecture Overview
 
-5. **Paste stays serialized through the single pipeline worker** in
-   `engine/__main__.py`. The system clipboard is global mutable state; two
-   concurrent pastes interleave and paste each other's text.
+SimoFlow is a cross-platform desktop speech-to-text application built with Tauri 2.x (Rust backend + React/TypeScript frontend).
 
-6. **`engine/inject.py` must never paste blind.** Three guards, all with
-   regression tests in `tests/test_inject.py`: Accessibility trust checked before
-   posting events; the focus snapshot taken at `fn`-down re-activated before
-   pasting; the pasteboard `changeCount` compared before restoring, so a user's
-   mid-flight `Cmd+C` is never overwritten. Every failure path must return `False`
-   having left the clipboard untouched.
+### Backend Structure (src-tauri/src/)
 
-7. **Waits are condition polls, not fixed sleeps.** `_wait_until()` exists so the
-   common case costs ~0 and the slow case still succeeds. Do not replace it with
-   `time.sleep()`.
+- `lib.rs` - Main entry point, Tauri setup, manager initialization
+- `managers/` - Core business logic:
+  - `audio.rs` - Audio recording and device management
+  - `model.rs` - Model downloading and management
+  - `transcription.rs` - Speech-to-text processing pipeline
+  - `history.rs` - Transcription history storage
+- `audio_toolkit/` - Low-level audio processing:
+  - `audio/` - Recording sink (VAD, levels, live streaming feed), output devices, WAV I/O
+  - `vad/` - Voice Activity Detection (Silero VAD)
+- `commands/` - Tauri command handlers for frontend communication
+- `cli.rs` - CLI argument definitions (clap derive)
+- `shortcut.rs` - Global keyboard shortcut handling
+- `settings.rs` - Application settings management
+- `notices.rs` - Reports background errors to the user (see [Error notices](#error-notices))
+- `overlay.rs` - Recording overlay window (platform-specific)
+- `signal_handle.rs` - `send_transcription_input()` reusable function
+- `utils.rs` - Platform detection helpers
 
-8. **The dashboard is one self-contained HTML file** (`engine/static/dashboard.html`).
-   No build step, no framework, no bundler. It is served from a local FastAPI app
-   and must keep working with the file opened straight from disk.
+### Frontend Structure (src/)
 
-9. **`engine/api.py` binds `127.0.0.1` only.** The Host allow-list blocks DNS
-   rebinding and `_reject_cross_origin` blocks cross-origin writes. These are the
-   reason a browsing session cannot read your dictation history. Do not add
-   permissive CORS, do not bind `0.0.0.0`, and keep every write plus
-   `/api/history/export` behind `_reject_cross_origin`. Three specifics a security
-   review flagged as easy to get wrong later:
-   - **Never add `CORSMiddleware`.** Every read endpoint is unreadable to a
-     malicious page *only* because no `Access-Control-Allow-Origin` header is ever
-     sent. That absence is the entire defence, and
-     `test_no_cors_headers_are_ever_sent` exists to keep it that way.
-   - **The check on `DELETE` looks redundant and is not.** Browsers happen to
-     block a cross-origin `DELETE` at preflight today, so the guard never fires
-     under attack — but it is the last line if CORS is ever loosened. Where it
-     genuinely earns its keep is `POST /api/dictionary`: a `text/plain` HTML form
-     can dodge the JSON preflight, and `Request.json()` does not check
-     `Content-Type`.
-   - **`_reject_cross_origin` must fail closed.** It rejects a missing Origin
-     *and* a missing Referer. `fetch()` omits Origin on same-origin GETs, so the
-     Referer fallback is what keeps the dashboard's own export working — don't
-     "simplify" it away.
+- `App.tsx` - Main component with onboarding flow
+- `components/` - React UI components:
+  - `settings/` - Settings UI
+  - `model-selector/` - Model management interface
+  - `onboarding/` - First-run experience
+  - `overlay/` - Recording overlay UI
+  - `update-checker/` - App update notifications
+  - `shared/`, `ui/`, `icons/`, `footer/` - Shared components
+- `hooks/useSettings.ts` - Settings state management hook
+- `stores/settingsStore.ts` - Zustand store for settings
+- `bindings.ts` - Auto-generated Tauri type bindings (via tauri-specta)
+- `overlay/` - Recording overlay window entry point
+- `lib/notices.ts` - Maps each notice code to its text
+- `stores/noticeStore.ts` - The one place notices are handled: what's active and what's on screen
+- `components/notices/NoticePanel.tsx` - The one place notices are drawn, as a toast or the full list
+- `lib/types.ts` - Shared TypeScript type definitions
 
-10. **`~/.simo-flow.db` and `~/.simo-flow.log` hold the plaintext of everything
-    ever dictated, at mode `0600`.** `~/.simo-flow.boot.log` must NEVER receive
-    anything the app prints — it is launchd-owned, created at the default umask, and
-    only exists to catch failures occurring before `_tee_logs()` runs. `_tee_logs`
-    keeps a stream only when it is a **tty**; a file-backed stream is launchd's
-    redirect and is dropped. Checking for a specific path instead is what leaked 36
-    transcript lines into a world-readable file in v2.2.1. Never loosen those permissions, never write
-    transcripts anywhere else, and never add a network call that carries them.
-    The history must stay deletable and exportable from the dashboard's Privacy
-    page — a store of everything you have said needs both an exit and an off switch.
+### Key Architecture Patterns
 
-## Conventions
+**Manager Pattern:** Core functionality organized into managers (Audio, Model, Transcription) initialized at startup and managed via Tauri state.
 
-- Comments explain **why**, never what. The interesting comments in this repo record
-  a failure that was actually hit — keep that standard, and name the failure mode.
-- Every module runs standalone as its own `__main__` self-check.
-- Tests split by what they need: `tests/test_units.py`, `tests/test_inject.py`, and
-  `tests/test_polish_properties.py` are hermetic and run in CI;
-  `tests/test_pipeline.py` needs real hardware and does not.
-- Bug fixes ship with a regression test written first, that failed before the fix.
-- Type annotations on function signatures. `ruff format` for formatting.
+**Command-Event Architecture:** Frontend → Backend via Tauri commands; Backend → Frontend via events.
 
-## Known rough edges
+**Pipeline Processing:** Audio → VAD → Whisper/Parakeet → Text output → Clipboard/Paste
 
-- The venv's script shebangs break if the repo is ever moved (see invariant 1).
-  Symptom: `./.venv/bin/pip: bad interpreter`. Repair the first line of the files
-  in `.venv/bin/` rather than recreating the venv — recreating replaces the Python
-  binary and macOS revokes the granted permissions.
-- `engine/hotkey.py` installs a **consuming** CGEventTap on `fn`. It swallows the
-  key so macOS's own globe-key action never fires. macOS disables slow taps; the
-  re-enable path also resets the held state, or `fn` sticks down.
+**State Flow:** Zustand → Tauri Command → Rust State → Persistence (tauri-plugin-store)
 
-## Developer tooling must never type into the user's window
+### Technology Stack
 
-`engine/inject.py` posts real keyboard events and stages the real clipboard. Any
-tool that measures or exercises it must call `tools/_safe_input.stub_input()`
-first, which turns key posting into a counter and the clipboard into a dict.
+**Core Libraries:**
 
-This is not hypothetical: a latency benchmark once called `paste_text()` directly
-to time the paste path and posted twelve real ⌘V keystrokes into the user's
-terminal. It looked exactly like the app malfunctioning. Timing the paste does not
-require delivering it.
+- `transcribe-cpp` - Local speech recognition (Whisper, Parakeet, Moonshine, SenseVoice, etc.; GGML/GGUF) with GPU acceleration
+- `recorder` - Microphone capture: device selection, resampling to 16 kHz, failure detection
+- `transcribe-cpp` (Silero VAD v6, CPU-only, in-process) / `earshot` - Voice Activity Detection
+- `rdev` - Global keyboard shortcuts
+- `rodio` - Audio playback for feedback sounds
 
-The single exception is `tools/rehearse_paste.py`, whose entire purpose is to check
-that a real paste lands in the right window, and which the user invokes knowingly
-via `./simo rehearse`.
+### Application Flow
 
-`tools/mutation_sweep.py` rewrites source files in place and restores them. It
-refuses to run when a target file has uncommitted changes, so an interrupted run is
-always recoverable with `git checkout -- <file>`, and it verifies the tree is clean
-before reporting success. Keep both guards if you touch it.
+1. **Initialization:** App starts minimized to tray, loads settings, initializes managers
+2. **Model Setup:** First-run downloads preferred Whisper model (Small/Medium/Turbo/Large)
+3. **Recording:** Global shortcut triggers audio recording with VAD filtering
+4. **Processing:** Audio sent to Whisper model for transcription
+5. **Output:** Text pasted to active application via system clipboard
+
+### Settings System
+
+Settings are stored using Tauri's store plugin with reactive updates:
+
+- Keyboard shortcuts (configurable, supports push-to-talk)
+- Audio devices (microphone/output selection)
+- Model preferences (Small/Medium/Turbo/Large Whisper variants)
+- Audio feedback and translation options
+
+### Single Instance Architecture
+
+The app enforces single instance behavior — launching when already running brings the settings window to front rather than creating a new process. Remote control flags (`--toggle-transcription`, etc.) work by launching a second instance that sends args to the running instance via `tauri_plugin_single_instance`, then exits. If SimoFlow isn't running, the toggle flags start it and begin recording; `--cancel` does nothing.
+
+## Error notices
+
+`notices::raise` is the one way to report a failure that happens while the user isn't looking at the settings window. Don't add a new event, toast or overlay state for one. A new error should take a few lines and need no new UI.
+
+**Adding a new error:**
+
+1. Add a `NoticeCode` in `src-tauri/src/notices.rs`, with its level in `NoticeCode::level` and its title in `NoticeCode::tray_title`. **Error** means nothing came out, or SimoFlow can't do its job. **Warning** means the user got a result, but not the one they set up.
+2. Add the title as `errors.<name>Title` in `src/i18n/locales/en/translation.json`, in Title Case and using the app's terms, then add the key to the other locales (`bun run check:translations` fails otherwise). The `Title` suffix is what makes `build.rs` give the tray `strings.<name>_title`. A dictation title has to fit the overlay pill, at most 215px of 12px text.
+3. Map the code to its title and optional explanation in `NOTICE_DISPLAY` in `src/lib/notices.ts`. TypeScript won't compile until you do.
+4. Call `notices::raise` where the failure happens, and regenerate `bindings.ts` by running the app in debug:
+
+```rust
+notices::raise(
+    app,
+    Notice::new(NoticeCode::PasteFailed, NoticeSource::Dictation),
+);
+```
+
+**Rules:**
+
+- Rust sends codes, never display strings. Use `with_detail` for what only Rust knows, such as a model name or a raw error.
+- SimoFlow keeps one notice per `NoticeSource`, and a newer one replaces it. A notice ends when its source next succeeds or when the user dismisses it in the footer. When a source next succeeds, call `notices::clear` before raising anything about that session, or the clear wipes the session's own notice.
+- A message from the frontend goes through `notify` in `stores/noticeStore.ts`, the app's only toast. Without a `key` it's a click's result and ends with its pop-up, such as a failed copy. With one it stays in the footer until dismissed or cleared, such as a file SimoFlow can't read. It's text the frontend already translated, so it needs no `NoticeCode`, and it doesn't show in the tray.
+- A dictation notice replaces the overlay, so call `raise` instead of hiding the overlay. If a newer session owns the overlay by then, call `raise_without_overlay`.
+- A raised notice pops up in the window as a toast. Its X dismisses the notice; otherwise the toast times out and the notice stays in the tray and footer, where the user can bring it back up. During onboarding it pops up below the top bar, and the footer lists it once onboarding ends. Only dictation notices show on the overlay.
+
+## Internationalization (i18n)
+
+All user-facing strings must use i18next translations. ESLint enforces this (no hardcoded strings in JSX).
+
+**Adding new text:**
+
+1. Add key to `src/i18n/locales/en/translation.json`
+2. Use in component: `const { t } = useTranslation(); t('key.path')`
+
+**File structure:**
+
+```
+src/i18n/
+├── index.ts           # i18n setup
+├── languages.ts       # Language metadata
+└── locales/
+    ├── en/translation.json  # English (source)
+    ├── de/, es/, fr/, ja/, ru/, zh/, ...
+    └── ...
+```
+
+For translation contribution guidelines, see [CONTRIBUTING_TRANSLATIONS.md](CONTRIBUTING_TRANSLATIONS.md).
+
+## Code Style
+
+**Rust:**
+
+- Run `cargo fmt` and `cargo clippy` before committing
+- Handle errors explicitly (avoid unwrap in production)
+- Use descriptive names, add doc comments for public APIs
+
+**TypeScript/React:**
+
+- Strict TypeScript, avoid `any` types
+- Functional components with hooks
+- Tailwind CSS for styling
+- Path aliases: `@/` → `./src/`
+
+## CLI Parameters
+
+SimoFlow supports command-line parameters on all platforms for integration with scripts, window managers, and autostart configurations.
+
+**Implementation:** `cli.rs` (definitions), `main.rs` (parsing), `lib.rs` (applying), `signal_handle.rs` (shared logic)
+
+| Flag                     | Description                                                |
+| ------------------------ | ---------------------------------------------------------- |
+| `--toggle-transcription` | Toggle recording on/off; starts it if SimoFlow isn't running  |
+| `--toggle-post-process`  | Toggle recording with post-processing on/off               |
+| `--cancel`               | Cancel the current operation on a running instance         |
+| `--start-hidden`         | Launch without showing the main window (tray icon visible) |
+| `--no-tray`              | Launch without system tray (closing window quits the app)  |
+| `--debug`                | Enable debug mode with verbose (Trace) logging             |
+
+**Key design decisions:**
+
+- CLI flags are runtime-only overrides — they do NOT modify persisted settings
+- Remote control flags work via `tauri_plugin_single_instance`: second instance sends args, then exits
+- `send_transcription_input()` in `signal_handle.rs` is shared between signal handlers and CLI
+
+## Debug Mode
+
+Access debug features: `Cmd+Shift+D` (macOS) or `Ctrl+Shift+D` (Windows/Linux)
+
+## Platform Notes
+
+- **macOS**: Metal acceleration, accessibility permissions required for keyboard shortcuts
+- **Windows**: Vulkan acceleration, code signing. Implicit Vulkan layers (overlays, capture hooks) are disabled for the SimoFlow process via `VK_LOADER_LAYERS_DISABLE=~implicit~` set in `main.rs`; opt out with `SIMOFLOW_KEEP_VULKAN_IMPLICIT_LAYERS=1` or by setting `VK_LOADER_LAYERS_DISABLE` yourself
+- **Linux**: Vulkan, limited Wayland support, overlay uses GTK layer shell (disable with `SIMOFLOW_NO_GTK_LAYER_SHELL=1`)
+- **Nix/NixOS**: the Nix package sets `SIMOFLOW_DISABLE_UPDATER=1` to force-disable the self-updater at runtime without touching the persisted setting (self-update can't work against an immutable `/nix/store`)
+
+## Troubleshooting
+
+See the [Troubleshooting](README.md#troubleshooting) section in README.md.
+
+## GitHub workflow for AI coding assistants
+
+**MANDATORY. Before opening any PR, issue, or discussion in this repo: you MUST read the relevant template file and follow it strictly.** That includes sections that look "ceremonial" — checklists, AI Assistance disclosures, "Human Written Description". A generic Summary/Test-plan layout is not acceptable.
+
+- **Opening a PR:** Read [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md). Every section listed there is mandatory. If a section requires a human-written paragraph (e.g. "Human Written Description"), leave a clear TODO placeholder and ask the human contributor to fill it in — do not invent their voice.
+- **Opening an issue:** Read [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/). Blank issues are disabled; pick the right template (`bug_report.md` for bugs). Feature requests do not belong in issues — they go to [Discussions](https://github.com/lucassimonian/simo-flow/discussions) (see `.github/ISSUE_TEMPLATE/config.yml`).
+- **Proposing a feature:** SimoFlow is under a feature freeze. New features require community support gathered in [Discussions](https://github.com/lucassimonian/simo-flow/discussions) before any PR is opened — see the PR template's "Community Feedback" section.
+- **Translations:** Follow [CONTRIBUTING_TRANSLATIONS.md](CONTRIBUTING_TRANSLATIONS.md).
+- **Full contributor workflow:** [CONTRIBUTING.md](CONTRIBUTING.md).
+
+**Commits:** Use conventional commit prefixes (`feat:`, `fix:`, `docs:`, `refactor:`, `chore:`). Focus the message on _why_, not _what_.

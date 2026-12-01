@@ -1,6 +1,6 @@
 ---
 name: verify-changes
-description: Use after changing any code in simo-flow and before claiming the work is done, committing, or opening a PR. Runs lint, tests and the mutation sweep, reads the diff for out-of-scope edits and weakened tests, and reports pass or fail with the real command output attached.
+description: Use after changing any code in simo-flow and before claiming the work is done, committing, or opening a PR. Runs lint, the frontend build, Rust tests and clippy, reads the diff for out-of-scope edits and weakened tests, and reports pass or fail with the real command output attached.
 ---
 
 # Verify changes
@@ -13,11 +13,12 @@ description: Use after changing any code in simo-flow and before claiming the wo
 .claude/skills/verify-changes/check.sh
 ```
 
-Three gates, in CI's order: `ruff` → `pytest` → `tools/mutation_sweep.py`.
+Four gates, in CI's order: `bun run lint` → `bun run build` → `cargo test` →
+`cargo clippy`. Fast frontend gates first, the slow Rust compile
+last.
 
-The third is the one that matters most. Green tests prove nothing if a test was
-loosened to get there; the sweep disables each safety guard in turn and fails if
-the suite stays green. See `tools/mutation_sweep.py` for why it exists.
+Green tests prove nothing if a test was loosened to get there, so the diff read
+below is not optional.
 
 ## Then read the diff
 
@@ -27,7 +28,7 @@ The script cannot judge these. Do them by hand, every time:
    scope creep: say so and offer to revert it separately.
 2. **No test was weakened.** An assertion deleted, a case skipped, a threshold
    loosened, an `xfail` added — each one makes the suite greener and weaker.
-   Flag it even when the sweep passes.
+   Flag it even when every gate passes.
 3. **A bug fix has a regression test that failed before the fix.** If it has
    never been observed failing, it is not yet a regression test.
 

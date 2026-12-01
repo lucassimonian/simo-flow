@@ -1,88 +1,320 @@
-# Contributing to Simo Flow
+# Contributing to SimoFlow
 
-Thanks for your interest. Simo Flow is a local-first macOS dictation tool, and
-contributions that make it faster, more accurate, more private, or easier to run
-are very welcome.
+Thank you for your interest in contributing to SimoFlow! This guide will help you get started with contributing to this open source speech-to-text application.
 
-## Ground rules
+## ⚠️ Feature Freeze
 
-- **Privacy is the point.** No contribution may send audio, transcripts, or any
-  user data off the machine. The only network calls that exist are to
-  `127.0.0.1` (whisper-server and Ollama). Keep it that way.
-- **macOS + Apple Silicon** is the target platform.
-- Keep changes focused and the diff readable.
+**SimoFlow is currently undergoing a feature freeze.** If you are submitting a PR which is a new feature that the community has not asked for, it will be rejected. If the community has asked for it, or you have explicitly gathered support, it may still be considered.
 
-## Dev setup
+**Bug fixes are the top priority.** There are 60+ issues to fix. Please focus your contributions on fixing bugs and improving stability.
+
+## 📖 Philosophy
+
+SimoFlow aims to be the most forkable speech-to-text app. The goal is to create both a useful tool and a foundation for others to build upon—a well-patterned, simple codebase that serves the community. We prioritize:
+
+- **Simplicity**: Clear, maintainable code over clever solutions
+- **Extensibility**: Make it easy for others to fork and customize
+- **Privacy**: Keep everything local and offline
+- **Accessibility**: Free tooling that belongs in everyone's hands
+
+## 🚀 Getting Started
+
+### Prerequisites
+
+Before you begin, ensure you have the following installed:
+
+- [Rust](https://rustup.rs/) (latest stable)
+- [Bun](https://bun.sh/) package manager
+- Platform-specific build tools (see [BUILD.md](BUILD.md))
+
+### Setting Up Your Development Environment
+
+1. **Fork the repository** on GitHub
+
+2. **Clone your fork**:
+
+   ```bash
+   git clone git@github.com:YOUR_USERNAME/SimoFlow.git
+   cd SimoFlow
+   ```
+
+3. **Add upstream remote**:
+
+   ```bash
+   git remote add upstream git@github.com:lucassimonian/simo-flow.git
+   ```
+
+4. **Install dependencies**:
+
+   ```bash
+   bun install
+   ```
+
+5. **Download required models**:
+
+   ```bash
+   mkdir -p src-tauri/resources/models
+   curl -L -o src-tauri/resources/models/silero-vad-v6.2-F32.gguf https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/main/silero-vad-v6.2-F32.gguf
+   ```
+
+6. **Run in development mode**:
+   ```bash
+   bun run tauri dev
+   # On macOS if you encounter cmake errors:
+   CMAKE_POLICY_VERSION_MINIMUM=3.5 bun run tauri dev
+   ```
+
+For detailed platform-specific setup instructions, see [BUILD.md](BUILD.md).
+
+### Understanding the Codebase
+
+SimoFlow follows a clean architecture pattern:
+
+**Backend (Rust - `src-tauri/src/`):**
+
+- `lib.rs` - Main application entry point with Tauri setup
+- `managers/` - Core business logic (audio, model, transcription)
+- `audio_toolkit/` - Low-level audio processing (recording, VAD)
+- `commands/` - Tauri command handlers for frontend communication
+- `shortcut.rs` - Global keyboard shortcut handling
+- `settings.rs` - Application settings management
+
+**Frontend (React/TypeScript - `src/`):**
+
+- `App.tsx` - Main application component
+- `components/` - React UI components
+- `hooks/` - Reusable React hooks
+- `lib/types.ts` - Shared TypeScript types
+
+For more details, see the Architecture section in [README.md](README.md) or [AGENTS.md](AGENTS.md).
+
+## 🐛 Reporting Bugs
+
+### Before Submitting a Bug Report
+
+1. **Search existing issues** at [github.com/lucassimonian/simo-flow/issues](https://github.com/lucassimonian/simo-flow/issues)
+2. **Check discussions** at [github.com/lucassimonian/simo-flow/discussions](https://github.com/lucassimonian/simo-flow/discussions)
+3. **Try the latest release** to see if the issue has been fixed
+4. **Enable debug mode** (`Cmd/Ctrl+Shift+D`) to gather diagnostic information
+
+### Submitting a Bug Report
+
+When creating a bug report, please include:
+
+**System Information:**
+
+- App version (found in settings or about section)
+- Operating System (e.g., macOS 14.1, Windows 11, Ubuntu 22.04)
+- CPU (e.g., Apple M2, Intel i7-12700K, AMD Ryzen 7 5800X)
+- GPU (e.g., Apple M2 GPU, NVIDIA RTX 4080, Intel UHD Graphics)
+
+**Bug Details:**
+
+- Clear description of the bug
+- Steps to reproduce
+- Expected behavior
+- Actual behavior
+- Screenshots or logs if applicable
+- Information from debug mode if relevant
+
+Use the [Bug Report template](.github/ISSUE_TEMPLATE/bug_report.md) when creating an issue.
+
+## 💡 Suggesting Features
+
+We use GitHub Discussions for feature requests rather than issues. This keeps issues focused on bugs and actionable tasks while allowing more open-ended conversations about features.
+
+### Before Suggesting a Feature
+
+1. **Search existing discussions** at [github.com/lucassimonian/simo-flow/discussions](https://github.com/lucassimonian/simo-flow/discussions)
+2. **Check common feature requests**:
+   - [Post-processing / Editing Transcripts](https://github.com/lucassimonian/simo-flow/discussions/168)
+   - [Keyboard Shortcuts / Hotkeys](https://github.com/lucassimonian/simo-flow/discussions/211)
+
+### Submitting a Feature Request
+
+1. Go to [Discussions](https://github.com/lucassimonian/simo-flow/discussions)
+2. Click "New discussion"
+3. Choose the appropriate category (Ideas, Feature Requests, etc.)
+4. Describe your feature idea including:
+   - The problem you're trying to solve
+   - Your proposed solution
+   - Any alternatives you've considered
+   - How it fits with SimoFlow's philosophy
+
+## 🔧 Making Code Contributions
+
+### Before You Start
+
+**This is critical:** Before writing any code, please do the following:
+
+1. **Search existing issues and PRs** - Check both open AND closed issues and pull requests. Someone may have already addressed this, or there may be a reason it was closed.
+   - [Open issues](https://github.com/lucassimonian/simo-flow/issues)
+   - [Closed issues](https://github.com/lucassimonian/simo-flow/issues?q=is%3Aissue+is%3Aclosed)
+   - [Open PRs](https://github.com/lucassimonian/simo-flow/pulls)
+   - [Closed PRs](https://github.com/lucassimonian/simo-flow/pulls?q=is%3Apr+is%3Aclosed)
+
+2. **If something was previously closed** - If you want to revisit a closed issue or PR, you need to:
+   - Provide a strong argument for why it should be reconsidered
+   - Gather community feedback first via [Discussions](https://github.com/lucassimonian/simo-flow/discussions)
+   - Link to that discussion in your PR
+
+3. **Get community feedback for features** - PRs with demonstrated community interest are **much more likely to be merged**. Start a discussion, get feedback, and link to it in your PR. This helps ensure SimoFlow stays focused and useful for the most people without becoming bloated.
+
+Community feedback is essential to keeping SimoFlow the best it can be for everyone. It helps prioritize what matters most and prevents feature creep.
+
+### Development Workflow
+
+1. **Create a feature branch**:
+
+   ```bash
+   git checkout -b feature/your-feature-name
+   # or
+   git checkout -b fix/your-bug-fix
+   ```
+
+2. **Make your changes**:
+   - Write clean, maintainable code
+   - Follow existing code style and patterns
+   - Add comments for complex logic
+   - Keep commits focused and atomic
+
+3. **Test thoroughly**:
+   - Test on your target platform(s)
+   - Verify existing functionality still works
+   - Test edge cases and error conditions
+   - Use debug mode to verify audio/transcription behavior
+
+4. **Commit your changes**:
+
+   ```bash
+   git add .
+   git commit -m "feat: add your feature description"
+   # or
+   git commit -m "fix: describe the bug fix"
+   ```
+
+   Use conventional commit messages:
+   - `feat:` for new features
+   - `fix:` for bug fixes
+   - `docs:` for documentation changes
+   - `refactor:` for code refactoring
+   - `test:` for test additions/changes
+   - `chore:` for maintenance tasks
+
+5. **Keep your fork updated**:
+
+   ```bash
+   git fetch upstream
+   git rebase upstream/main
+   ```
+
+6. **Push to your fork**:
+
+   ```bash
+   git push origin feature/your-feature-name
+   ```
+
+7. **Create a Pull Request**:
+   - Go to the [SimoFlow repository](https://github.com/lucassimonian/simo-flow)
+   - Click "New Pull Request"
+   - Select your fork and branch
+   - Fill out the PR template completely, including:
+     - Clear description of changes
+     - Links to related issues or discussions
+     - **Community feedback** (especially important for features)
+     - How you tested the changes
+     - Screenshots/videos if applicable
+     - Breaking changes (if any)
+
+   **Remember:** PRs with community support are prioritized. If you haven't already, start a [discussion](https://github.com/lucassimonian/simo-flow/discussions) to gather feedback before or alongside your PR. It is not explicitly required to gather feedback, but it certainly helps your PR get merged faster.
+
+### AI Assistance Disclosure
+
+**AI-assisted PRs are welcome!** Use whatever tools help you contribute, just be upfront about it.
+
+In your PR description, please include:
+
+- Whether AI was used (yes/no)
+- Which tools were used (e.g., "Claude Code", "GitHub Copilot", "ChatGPT")
+- How extensively it was used (e.g., "generated boilerplate", "helped debug", "wrote most of the code")
+
+### Code Style Guidelines
+
+**Rust:**
+
+- Follow standard Rust formatting (`cargo fmt`)
+- Run `cargo clippy` and address warnings
+- Use descriptive variable and function names
+- Add doc comments for public APIs
+- Handle errors explicitly (avoid unwrap in production code)
+
+**TypeScript/React:**
+
+- Use TypeScript strictly, avoid `any` types
+- Follow React hooks best practices
+- Use functional components
+- Keep components small and focused
+- Use Tailwind CSS for styling
+
+**General:**
+
+- Write self-documenting code
+- Add comments for non-obvious logic
+- Keep functions small and single-purpose
+- Prioritize readability over cleverness
+
+### Testing Your Changes
+
+**Manual Testing:**
+
+- Run the app in development mode: `bun run tauri dev`
+- Test your changes with debug mode enabled
+- Verify on multiple platforms if possible
+- Test with different audio devices
+- Try various transcription scenarios
+
+**Building for Production:**
 
 ```bash
-git clone https://github.com/lucassimonian/simo-flow && cd simo-flow
-python3.11 -m venv .venv
-./.venv/bin/pip install -r requirements-dev.txt   # runtime + test deps
-
-# models (see README for the download commands)
-brew install whisper-cpp ollama portaudio
-brew services start ollama && ollama pull qwen2.5:3b-instruct
+bun run tauri build
 ```
 
-Run it in the foreground while developing:
+Test the production build to ensure it works as expected.
 
-```bash
-./.venv/bin/python -m engine
-```
+## 📝 Documentation Contributions
 
-## Tests
+Documentation improvements are highly valued! You can contribute by:
 
-Two layers:
+- Improving README.md, BUILD.md, or this CONTRIBUTING.md
+- Adding code comments and doc comments
+- Creating tutorials or guides
+- Improving error messages
+- Updating the project website content
 
-```bash
-# fast, isolated unit tests (no mic / server / GUI needed — these run in CI)
-./.venv/bin/python -m pytest tests/test_units.py -q
+## 🤝 Community Guidelines
 
-# each module also self-checks in isolation
-./.venv/bin/python -m engine.stt
-./.venv/bin/python -m engine.polish
-./.venv/bin/python -m engine.store
+- **Be respectful and inclusive** - We welcome contributors of all skill levels
+- **Be patient** - This is maintained by a small team, responses may take time
+- **Be constructive** - Focus on solutions and improvements
+- **Be collaborative** - Help others and share knowledge
+- **Search first** - Check existing issues/discussions before creating new ones
 
-# full end-to-end (needs mic, whisper, Ollama, and TextEdit)
-./.venv/bin/python tests/test_pipeline.py
-```
+## 🎯 Good First Issues
 
-Please add or update unit tests for any logic change. Every push runs, on two
-macOS versions: a byte-compile of every module, `ruff` for bug-class rules, the
-full hermetic suite, a secret scan over the whole git history, and `pip-audit`
-against the advisory database.
+Look for issues labeled `good first issue` or `help wanted` if you're new to the project. These are typically:
 
-It then runs `tools/mutation_sweep.py`, which is the gate that matters. A passing
-suite does not mean the guards are tested — two bugs once reached a user with
-green tests, and one test actively asserted the broken behaviour. So the sweep
-disables each safety guard in turn and fails the build if the suite stays green.
-A guard nothing screams about is a guard that will ship broken.
+- Well-defined and scoped
+- Good for learning the codebase
+- Mentor support available
 
-If you add a guard, add a mutation for it. If you move code a mutation matches,
-the sweep will tell you it has gone stale — and fail, because a stale mutation
-checks nothing at all.
+## 📞 Getting Help
 
-## Code map
+- **Discussions**: Ask questions in [GitHub Discussions](https://github.com/lucassimonian/simo-flow/discussions)
 
-| File | Responsibility |
-|------|----------------|
-| `engine/__main__.py` | menu-bar app, `fn` state machine, serialized pipeline worker |
-| `engine/hotkey.py` | HID-level consuming `CGEventTap` |
-| `engine/audio.py` | on-demand mic capture, silence trim + guard |
-| `engine/stt.py` | whisper-server client, model tiers, restart/reaping |
-| `engine/polish.py` | LLM cleanup with word-preservation constraints |
-| `engine/inject.py` | clipboard set → `Cmd+V` → restore |
-| `engine/store.py` | SQLite: history, dictionary, settings, insights |
-| `engine/api.py` | FastAPI dashboard (`127.0.0.1`), Origin + Host guarded |
-| `engine/static/` | the dashboard (single self-contained HTML file) |
-| `engine/overlay.py` | the recording pill (`NSVisualEffectView` + waveform) |
+## 📜 License
 
-## Submitting
+By contributing to SimoFlow, you agree that your contributions will be licensed under the MIT License. See [LICENSE](LICENSE) for details.
 
-1. Open an issue first for anything non-trivial, so we can agree on the approach.
-2. Fork, branch, keep commits clean (conventional-commit style is appreciated).
-3. Make sure `pytest tests/test_units.py` passes and the app still launches.
-4. Open a PR describing what changed and why.
+---
 
-Security issues: please follow [SECURITY.md](SECURITY.md) — do not open a public
-issue for a vulnerability.
+**Thank you for contributing to SimoFlow!** Your efforts help make speech-to-text technology more accessible, private, and extensible for everyone.

@@ -4,6 +4,20 @@ All notable changes to Simo Flow are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] — SimoFlow 3
+
+A new engine. The Python app is replaced by a native macOS app built with
+Tauri (Rust + React). The Python version is kept at the tag `python-final`.
+
+### Changed
+
+- **Offline only.** Optional AI clean-up runs on Apple Intelligence or a local
+  Ollama model. There are no cloud providers; a saved setting that names one
+  falls back to the local provider when it loads.
+- **No auto-updater.** The app never checks the internet for new versions.
+- Settings and history now live in
+  `~/Library/Application Support/com.lucassimonian.simoflow/`.
+
 ## [2.3.1] — 2026-10-09
 
 Your words are never lost, and they no longer linger anywhere you didn't put them.
